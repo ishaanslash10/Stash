@@ -1,0 +1,97 @@
+export type AccountType = 'CASH' | 'BANK' | 'SAVINGS' | 'CREDIT' | 'OTHER';
+
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  openingBalancePaise: number; // Stored in integer minor units (paise)
+  currentBalancePaise?: number; // Derived
+  description?: string;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CategoryType = 'EXPENSE' | 'INCOME' | 'BOTH';
+
+export interface Category {
+  id: string;
+  name: string;
+  type: CategoryType;
+  iconName: string;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TransactionType = 'INCOME' | 'EXPENSE' | 'TRANSFER';
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  amountPaise: number; // Always positive integer minor units
+  date: string; // ISO string format YYYY-MM-DD
+  description: string;
+  note?: string;
+  accountId: string; // Destination for INCOME, Source for EXPENSE, Source for TRANSFER
+  toAccountId?: string; // Destination for TRANSFER
+  categoryId?: string; // Applicable for EXPENSE and optionally INCOME
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Refund {
+  id: string;
+  originalExpenseId: string;
+  amountPaise: number; // Positive integer minor units <= remaining unrefunded amount
+  destinationAccountId: string; // Account that receives the refunded money
+  date: string; // YYYY-MM-DD
+  note?: string;
+  createdAt: string;
+}
+
+export interface Budget {
+  id: string;
+  categoryId: string;
+  monthlyLimitPaise: number; // Configured monthly limit
+  rolloverEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BudgetProgress {
+  categoryId: string;
+  categoryName: string;
+  categoryIcon: string;
+  month: string; // YYYY-MM
+  monthlyLimitPaise: number;
+  rolloverEnabled: boolean;
+  carryForwardPaise: number; // Positive if prior surplus, negative if prior deficit
+  effectiveLimitPaise: number; // monthlyLimitPaise + carryForwardPaise
+  spentPaise: number; // Net spent = gross expense minus refunds
+  remainingPaise: number; // effectiveLimitPaise - spentPaise
+  percentage: number; // (spentPaise / effectiveLimitPaise) * 100, can be > 100%
+  isOverspent: boolean;
+}
+
+export interface HomeDashboardSummary {
+  totalBalancePaise: number;
+  monthlySpendingPaise: number;
+  monthlyIncomePaise: number;
+  budgets: BudgetProgress[];
+  recentTransactions: (Transaction & {
+    accountName?: string;
+    toAccountName?: string;
+    categoryName?: string;
+    refundedAmountPaise?: number;
+  })[];
+}
+
+export interface TransactionFilter {
+  type?: TransactionType;
+  accountId?: string;
+  categoryId?: string;
+  startDate?: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  searchQuery?: string;
+}
