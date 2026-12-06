@@ -4,14 +4,19 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
 import { getLanguageConfig, SUPPORTED_LANGUAGES, TranslationKey, TranslationParams } from '@/constants/i18n';
+import { CAPTURE_SOURCE_PRESETS, normalizePackageList } from '@/constants/notificationSources';
 import { getFloatingNavBottomOffset, MaxContentWidth } from '@/constants/theme';
+import { enableAndroidLayoutAnimation, triggerEaseInOutLayout } from '@/utils/animations';
+import { ScalePressable } from '@/components/ScalePressable';
 import { isTablerIconName, TablerIcon, TablerIconName } from '@/components/TablerIcon';
 import { useFinancial } from '@/context/FinancialContext';
-import { Transaction } from '@/domain/models';
+import { NotificationCapturePayload, Transaction } from '@/domain/models';
 import { formatCurrencyFromBase, SUPPORTED_CURRENCIES } from '@/domain/money';
 import { calculateMaxRefundAllowed } from '@/domain/calculations';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
 import { isValidCalendarDate } from '../domain/dates';
+
+enableAndroidLayoutAnimation();
 
 const lime = '#c5f277';
 const dark = '#0b0b0f';
@@ -167,7 +172,7 @@ export function ActivityScreen() {
   return <Page active="Activity" top={30} floatingTo="/transaction/add"><PageTitle title={t('activity.title')} subtitle={t('activity.subtitle')} />
     <View style={s.stats}>{[['in',t('activity.moneyIn'),formatMoney(dashboard?.monthlyIncomePaise||0),lime],['out',t('activity.moneyOut'),formatMoney(dashboard?.monthlySpendingPaise||0),'#fff']].map(([k,a,b,c])=><View key={k} style={s.stat}><Text style={s.statLabel}>{a}</Text><Text style={[s.statValue,{color:c}]}>{b}</Text></View>)}</View>
     <View style={s.search}><TablerIcon name="search" size={22} color={lime}/><TextInput value={search} onChangeText={setSearch} placeholder={t('activity.searchPlaceholder')} placeholderTextColor={muted} style={s.searchInput}/></View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.filtersScroll} contentContainerStyle={s.filters}>{filterOptions.map(opt=><TouchableOpacity key={opt.id} onPress={()=>setFilter(opt.id)} style={[s.filter,filter===opt.id&&s.filterOn]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={[s.filterText,filter===opt.id&&s.filterTextOn]}>{t(opt.labelKey)}</Text></TouchableOpacity>)}</ScrollView>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.filtersScroll} contentContainerStyle={s.filters}>{filterOptions.map(opt=><TouchableOpacity key={opt.id} onPress={()=>{triggerEaseInOutLayout();setFilter(opt.id);}} style={[s.filter,filter===opt.id&&s.filterOn]}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={[s.filterText,filter===opt.id&&s.filterTextOn]}>{t(opt.labelKey)}</Text></TouchableOpacity>)}</ScrollView>
     <View style={s.today}><Text style={s.todayTitle}>{t('activity.history')}</Text><Text style={s.todayDate}>{t('activity.itemsCount',{count:list.length})}</Text></View>
     <View style={s.activityList}>{list.map((x,i)=>{const cat=x.categoryId?categoryById.get(x.categoryId):undefined;const iconName:TablerIconName=x.type==='TRANSFER'?'arrow-left-right':resolveCategoryIcon(cat?.iconName,cat?.name,x.type==='INCOME'?'receipt':'tools-kitchen-2');return <TouchableOpacity key={x.id} onPress={()=>open(x)} style={[s.activityRow,i<list.length-1&&s.activityDivider]}><View style={s.activityIcon}><TablerIcon name={iconName} size={30} color={lime}/></View><View style={{flex:1,minWidth:0}}><Text numberOfLines={1} style={s.activityName}>{x.description}</Text><Text numberOfLines={1} style={s.activitySub}>{x.date} · {categoryMap.get(x.categoryId||'')||getTransactionTypeLabel(x.type,t)} · {accountMap.get(x.accountId)||t('common.account')}</Text></View><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[s.activityAmount,x.type==='INCOME'&&{color:lime}]}>{x.type==='INCOME'?'+':x.type==='EXPENSE'?'-':''}{formatMoney(x.amountPaise)}</Text></TouchableOpacity>;})}</View>
   </Page>;
@@ -342,17 +347,381 @@ export function AddTransactionScreen({mode,initialAccountId}:{mode:'income'|'exp
  {mode!=='budget'&&<View style={{marginTop:mode==='transaction'?24:35}}><AmountField label={t('tx.addAmount')} value={amount} onChange={setAmount}/></View>}
  {mode==='budget'&&<View style={{marginTop:51}}><Text style={s.selectLabel}>{t('tx.selectCategory')}</Text><CategoryButtons type="budget" selected={category} onSelect={setCategory}/></View>}
  {mode==='budget'&&<View style={{marginTop:33}}><AmountField label={t('tx.addBudgetLabel')} value={amount} onChange={setAmount}/></View>}
- {mode==='budget'?<><TouchableOpacity onPress={()=>setRollover(!rollover)} style={s.rollCard}><View style={{flex:1}}><Text style={s.rollTitle}>{t('tx.monthlyRollover')}</Text><Text style={s.rollDesc}>{t('tx.monthlyRolloverDesc')}</Text></View><View style={s.switch}><View style={[s.switchDot,rollover&&{alignSelf:'flex-end'}]}/></View></TouchableOpacity><TouchableOpacity onPress={async()=>{try{if(!category)throw Error(t('tx.chooseCategory'));await setBudget(category,toBasePaise(amount),rollover);router.replace('/budgets')}catch(e:any){Alert.alert(t('tx.couldNotSave'),e.message)}}} style={s.submit}><Text style={s.submitText}>{submit}</Text></TouchableOpacity></>:<>
+ {mode==='budget'?<><TouchableOpacity onPress={()=>setRollover(!rollover)} style={s.rollCard}><View style={{flex:1}}><Text style={s.rollTitle}>{t('tx.monthlyRollover')}</Text><Text style={s.rollDesc}>{t('tx.monthlyRolloverDesc')}</Text></View><View style={s.switch}><View style={[s.switchDot,rollover&&{alignSelf:'flex-end'}]}/></View></TouchableOpacity><ScalePressable onPress={async()=>{try{if(!category)throw Error(t('tx.chooseCategory'));await setBudget(category,toBasePaise(amount),rollover);router.replace('/budgets')}catch(e:any){Alert.alert(t('tx.couldNotSave'),e.message)}}} style={s.submit}><Text style={s.submitText}>{submit}</Text></ScalePressable></>:<>
  {mode==='transfer'?<><View style={{marginTop:45}}><Text style={s.selectLabel}>{t('tx.selectStash')}</Text><Accounts compact selected={account} onSelect={setAccount}/></View><View style={{marginTop:39}}><Text style={s.selectLabel}>{t('tx.transferTo')}</Text><Accounts compact selected={destination} onSelect={setDestination}/></View></>:<><View style={{marginTop:mode==='transaction'?24:45}}><Text style={s.selectLabel}>{t('tx.selectStash')}</Text><Accounts compact selected={account} onSelect={setAccount}/></View><View style={{marginTop:mode==='transaction'?24:45}}><Text style={s.selectLabel}>{t('tx.selectCategory')}</Text><CategoryButtons type={formMode==='income'?'income':'expense'} selected={category} onSelect={setCategory}/></View></>}
  <View style={{marginTop:24}}><TextField label={t('tx.description')} value={description} onChange={setDescription} placeholder={t('tx.optionalDescription')}/></View>
  <View style={{marginTop:24}}><TextField label={t('tx.dateLabel')} value={date} onChange={setDate} placeholder="YYYY-MM-DD" autoCapitalize="none" autoCorrect={false} maxLength={10}/></View>
  <View style={{marginTop:24}}><NoteField note={note} onChange={setNote}/></View>
- <TouchableOpacity disabled={busy} onPress={handleSubmit} style={[s.submit,mode==='transaction'&&s.submitWide]}><Text style={s.submitText}>{busy?t('common.saving'):submit}</Text></TouchableOpacity>
+ <ScalePressable disabled={busy} onPress={handleSubmit} style={[s.submit,mode==='transaction'&&s.submitWide]}><Text style={s.submitText}>{busy?t('common.saving'):submit}</Text></ScalePressable>
  {formMode==='income'&&<TouchableOpacity onPress={handleAllocationSuggestion} style={{padding:12,alignItems:'center'}}><Text style={{color:lime}}>{t('tx.reviewAllocation')}</Text></TouchableOpacity>}</>}
  </Page>;
 }
 
-export function SettingsScreen() { const {accounts,resetToDemo,clearAllData,currency,currencySymbol,language,t}=useFinancial(); const activeAccountsCount=accounts.filter(a=>!a.isArchived).length; const rows=[[t('settings.manageAccounts'),t('settings.accountsCount',{count:activeAccountsCount}),'wallet','/accounts'],[t('settings.language'),getLanguageConfig(language).nativeLabel,'language','/language'],[t('settings.currency'),`${currency} (${currencySymbol})`,'coin','/currency']] as const; return <Page active="Settings" top={30}><PageTitle title={t('settings.title')} subtitle={t('settings.subtitle')}/><View style={{marginTop:28}}>{rows.map(([title,sub,icon,path],i)=><TouchableOpacity key={path} disabled={!path} onPress={path?()=>router.push(path as never):undefined} style={[s.settingsRow,i<2&&s.settingsDivider]}><View style={s.settingsIcon}><TablerIcon name={icon} size={32} color={lime} stroke={1.8}/></View><View style={{flex:1}}><Text style={s.settingsTitle}>{title}</Text><Text style={s.settingsSub}>{sub}</Text></View></TouchableOpacity>)}</View><View style={{marginTop:20,gap:12}}><TouchableOpacity style={s.dataAction} onPress={()=>Alert.alert(t('settings.resetSampleTitle'),t('settings.resetSampleMsg'),[{text:t('common.cancel'),style:'cancel'},{text:t('settings.reset'),style:'destructive',onPress:()=>resetToDemo().then(()=>router.replace('/'))}])}><TablerIcon name="receipt" size={22} color={lime}/><Text style={s.dataActionText}>{t('settings.resetSample')}</Text></TouchableOpacity><TouchableOpacity style={s.dataAction} onPress={()=>Alert.alert(t('settings.clearAllTitle'),t('settings.clearAllMsg'),[{text:t('common.cancel'),style:'cancel'},{text:t('settings.clear'),style:'destructive',onPress:()=>clearAllData().then(()=>router.replace('/'))}])}><TablerIcon name="filter" size={22} color="#ff7474"/><Text style={[s.dataActionText,{color:'#ff7474'}]}>{t('settings.clearAll')}</Text></TouchableOpacity></View></Page>; }
+const SIMULATOR_PRESETS: { id: string; labelKey: TranslationKey; payload: NotificationCapturePayload }[] = [
+  {
+    id: 'swiggy',
+    labelKey: 'sim.presetSwiggy',
+    payload: {
+      sourcePackage: 'com.google.android.apps.nbu.paisa.user',
+      title: 'Google Pay',
+      text: 'Paid ₹250.00 to Swiggy',
+    },
+  },
+  {
+    id: 'bank-debit',
+    labelKey: 'sim.presetBankDebit',
+    payload: {
+      sourcePackage: 'HDFCBK',
+      title: 'HDFC Bank',
+      text: 'Rs.450.00 debited from A/c **1234 on 06-12-26 to VPA zomato@okaxis',
+    },
+  },
+  {
+    id: 'salary',
+    labelKey: 'sim.presetSalary',
+    payload: {
+      sourcePackage: 'ICICIB',
+      title: 'ICICI Bank',
+      text: 'INR 15,000.00 credited to A/c XX5678 Info: SALARY ACME CORP',
+    },
+  },
+  {
+    id: 'otp',
+    labelKey: 'sim.presetOtp',
+    payload: {
+      sourcePackage: 'HDFCBK',
+      title: 'HDFC Bank',
+      text: 'Your OTP for transaction of Rs. 500 at Amazon is 482910',
+    },
+  },
+];
+
+export function SettingsScreen() {
+  const {
+    accounts,
+    resetToDemo,
+    clearAllData,
+    currency,
+    currencySymbol,
+    language,
+    formatMoney,
+    pendingTransactions,
+    openQuickCategorize,
+    ingestNotification,
+    nativeCaptureSupported,
+    notificationPermissionGranted,
+    autoCaptureEnabled,
+    allowedCapturePackages,
+    openNotificationSettings,
+    setAutoCaptureEnabled,
+    setAllowedCapturePackages,
+    t,
+  } = useFinancial();
+  const [customPackageInput, setCustomPackageInput] = useState('');
+  const [customAlertText, setCustomAlertText] = useState('');
+  const [simFeedback, setSimFeedback] = useState<string | null>(null);
+  const [simBusy, setSimBusy] = useState(false);
+
+  const activeAccountsCount = accounts.filter((a) => !a.isArchived).length;
+  const rows = [
+    [t('settings.manageAccounts'), t('settings.accountsCount', { count: activeAccountsCount }), 'wallet', '/accounts'],
+    [t('settings.language'), getLanguageConfig(language).nativeLabel, 'language', '/language'],
+    [t('settings.currency'), `${currency} (${currencySymbol})`, 'coin', '/currency'],
+  ] as const;
+
+  const presetPackagesSet = new Set(CAPTURE_SOURCE_PRESETS.map((p) => p.packageName));
+  const customPackages = allowedCapturePackages.filter((pkg) => !presetPackagesSet.has(pkg));
+
+  const togglePackage = async (packageName: string) => {
+    try {
+      const next = allowedCapturePackages.includes(packageName)
+        ? allowedCapturePackages.filter((pkg) => pkg !== packageName)
+        : [...allowedCapturePackages, packageName];
+      await setAllowedCapturePackages(next);
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
+    }
+  };
+
+  const handleAddCustomPackage = async () => {
+    const trimmed = customPackageInput.trim();
+    if (!trimmed) return;
+    try {
+      await setAllowedCapturePackages(normalizePackageList([...allowedCapturePackages, trimmed]));
+      setCustomPackageInput('');
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
+    }
+  };
+
+  const handleToggleAutoCapture = async () => {
+    try {
+      await setAutoCaptureEnabled(!autoCaptureEnabled);
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
+    }
+  };
+
+  const runSimulatedAlert = async (payload: NotificationCapturePayload) => {
+    if (simBusy || !payload.text.trim()) return;
+    try {
+      setSimBusy(true);
+      const res = await ingestNotification(payload);
+      if (res.outcome === 'queued' && res.item) {
+        setSimFeedback(
+          t('sim.queuedMsg', {
+            merchant: res.item.parsedMerchant,
+            amount: formatMoney(res.item.parsedAmountPaise),
+          })
+        );
+        openQuickCategorize(res.item.id);
+      } else if (res.outcome === 'duplicate' && res.item) {
+        setSimFeedback(
+          t('sim.duplicateMsg', {
+            merchant: res.item.parsedMerchant,
+            amount: formatMoney(res.item.parsedAmountPaise),
+          })
+        );
+      } else {
+        setSimFeedback(t('sim.ignoredMsg'));
+      }
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
+    } finally {
+      setSimBusy(false);
+    }
+  };
+
+  return (
+    <Page active="Settings" top={30}>
+      <PageTitle title={t('settings.title')} subtitle={t('settings.subtitle')} />
+      <View style={{ marginTop: 28 }}>
+        {rows.map(([title, sub, icon, path], i) => (
+          <TouchableOpacity
+            key={path}
+            disabled={!path}
+            onPress={path ? () => router.push(path as never) : undefined}
+            style={[s.settingsRow, i < 2 && s.settingsDivider]}
+          >
+            <View style={s.settingsIcon}>
+              <TablerIcon name={icon} size={32} color={lime} stroke={1.8} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.settingsTitle}>{title}</Text>
+              <Text style={s.settingsSub}>{sub}</Text>
+            </View>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {/* Auto-Capture (Android) Card */}
+      <View style={s.simCard}>
+        <View style={s.simHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.simTitle}>{t('capture.sectionTitle')}</Text>
+            <Text style={s.simSub}>{t('capture.sectionSubtitle')}</Text>
+          </View>
+          {nativeCaptureSupported ? (
+            <View style={[s.captureStatusPill, notificationPermissionGranted ? s.captureStatusOn : s.captureStatusOff]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                style={[s.captureStatusText, notificationPermissionGranted ? s.captureStatusTextOn : s.captureStatusTextOff]}
+              >
+                {t(notificationPermissionGranted ? 'capture.statusGranted' : 'capture.statusRequired')}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {!nativeCaptureSupported ? (
+          <View style={s.captureFallbackBox}>
+            <Text style={s.captureFallbackTitle}>{t('capture.unavailableTitle')}</Text>
+            <Text style={s.captureFallbackBody}>{t('capture.unavailableBody')}</Text>
+          </View>
+        ) : (
+          <>
+            <ScalePressable
+              onPress={() => void openNotificationSettings()}
+              style={s.captureAccessBtn}
+            >
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.captureAccessBtnText}>
+                {t('capture.openSettingsButton')}
+              </Text>
+            </ScalePressable>
+
+            <TouchableOpacity
+              onPress={() => void handleToggleAutoCapture()}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: autoCaptureEnabled }}
+              style={s.captureToggleRow}
+            >
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={s.captureToggleTitle}>{t('capture.enableLabel')}</Text>
+                <Text style={s.captureToggleHint}>{t('capture.enableHint')}</Text>
+              </View>
+              <View style={[s.rollover, !autoCaptureEnabled && s.rolloverOff]}>
+                <View style={[s.rollDot, autoCaptureEnabled ? s.rollDotOn : s.rollDotOff]} />
+              </View>
+            </TouchableOpacity>
+
+            <Text style={s.captureAppsLabel}>{t('capture.monitoredApps')}</Text>
+            <View style={s.simPresetGrid}>
+              {CAPTURE_SOURCE_PRESETS.map((preset) => {
+                const active = allowedCapturePackages.includes(preset.packageName);
+                return (
+                  <TouchableOpacity
+                    key={preset.id}
+                    onPress={() => void togglePackage(preset.packageName)}
+                    style={[s.captureAppChip, active && s.captureAppChipOn]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.78}
+                      style={[s.captureAppText, active && s.captureAppTextOn]}
+                    >
+                      {preset.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+              {customPackages.map((pkg) => (
+                <TouchableOpacity
+                  key={pkg}
+                  onPress={() => void togglePackage(pkg)}
+                  style={[s.captureAppChip, s.captureAppChipOn]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[s.captureAppText, s.captureAppTextOn]}
+                  >
+                    {pkg} ×
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={s.captureCustomRow}>
+              <TextInput
+                value={customPackageInput}
+                onChangeText={setCustomPackageInput}
+                placeholder={t('capture.customPkgPlaceholder')}
+                placeholderTextColor={muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={s.captureCustomInput}
+              />
+              <TouchableOpacity
+                disabled={!customPackageInput.trim()}
+                onPress={() => void handleAddCustomPackage()}
+                style={[s.captureAddBtn, !customPackageInput.trim() && s.simButtonDisabled]}
+              >
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.captureAddBtnText}>
+                  {t('capture.addPkgButton')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
+      </View>
+
+      {/* Notification Simulator Card (Dev Only) */}
+      {__DEV__ && (
+        <View style={s.simCard}>
+          <View style={s.simHeader}>
+            <View style={{ flex: 1 }}>
+              <Text style={s.simTitle}>{t('sim.sectionTitle')}</Text>
+              <Text style={s.simSub}>{t('sim.sectionSubtitle')}</Text>
+            </View>
+            {pendingTransactions.length > 0 && (
+              <TouchableOpacity onPress={() => openQuickCategorize()} style={s.simPendingPill}>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.simPendingPillText}>
+                  {t('pending.badgeLabel', { count: pendingTransactions.length })}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <View style={s.simPresetGrid}>
+            {SIMULATOR_PRESETS.map((preset) => (
+              <TouchableOpacity
+                key={preset.id}
+                disabled={simBusy}
+                onPress={() => void runSimulatedAlert(preset.payload)}
+                style={s.simPresetChip}
+              >
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.simPresetText}>
+                  {t(preset.labelKey)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <TextInput
+            value={customAlertText}
+            onChangeText={setCustomAlertText}
+            placeholder={t('sim.customPlaceholder')}
+            placeholderTextColor={muted}
+            multiline
+            style={s.simInput}
+          />
+          <ScalePressable
+            disabled={simBusy || !customAlertText.trim()}
+            onPress={() => void runSimulatedAlert({ sourcePackage: 'HDFCBK', text: customAlertText })}
+            style={[s.simButton, (simBusy || !customAlertText.trim()) && s.simButtonDisabled]}
+          >
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.simButtonText}>
+              {t('sim.simulateButton')}
+            </Text>
+          </ScalePressable>
+
+          {simFeedback ? <Text style={s.simFeedback}>{simFeedback}</Text> : null}
+        </View>
+      )}
+
+      <View style={{ marginTop: 20, gap: 12 }}>
+        {__DEV__ && (
+          <TouchableOpacity
+            style={s.dataAction}
+            onPress={() =>
+              Alert.alert(t('settings.resetSampleTitle'), t('settings.resetSampleMsg'), [
+                { text: t('common.cancel'), style: 'cancel' },
+                {
+                  text: t('settings.reset'),
+                  style: 'destructive',
+                  onPress: () => resetToDemo().then(() => router.replace('/')),
+                },
+              ])
+            }
+          >
+            <TablerIcon name="receipt" size={22} color={lime} />
+            <Text style={s.dataActionText}>{t('settings.resetSample')}</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          style={s.dataAction}
+          onPress={() =>
+            Alert.alert(t('settings.clearAllTitle'), t('settings.clearAllMsg'), [
+              { text: t('common.cancel'), style: 'cancel' },
+              {
+                text: t('settings.clear'),
+                style: 'destructive',
+                onPress: () => clearAllData().then(() => router.replace('/')),
+              },
+            ])
+          }
+        >
+          <TablerIcon name="filter" size={22} color="#ff7474" />
+          <Text style={[s.dataActionText, { color: '#ff7474' }]}>{t('settings.clearAll')}</Text>
+        </TouchableOpacity>
+      </View>
+    </Page>
+  );
+}
 export function AccountsScreen() { const {accounts,deleteAccount,updateAccount,formatMoney,t}=useFinancial(); return <Page active="Settings" top={60}><PillHeader title={t('accounts.title')} back="/settings"/><View style={s.accountChoices}>{accounts.map(a=><TouchableOpacity key={a.id} onPress={()=>Alert.alert(a.name,`${formatMoney(a.currentBalancePaise||0)} · ${a.type}`,[{text:t('common.close')},{text:t('common.edit'),onPress:()=>router.push({pathname:'/accounts/edit',params:{id:a.id}} as never)},{text:t(a.isArchived?'accounts.unarchive':'accounts.archive'),onPress:()=>updateAccount(a.id,{name:a.name,type:a.type,openingBalancePaise:a.openingBalancePaise,description:a.description,isArchived:!a.isArchived})},{text:t('common.delete'),style:'destructive',onPress:()=>deleteAccount(a.id).catch(e=>Alert.alert(t('activity.cannotDelete'),e.message))}])} style={a.isArchived?s.accountChoiceOff:s.accountChoiceOn}><TablerIcon name={a.type==='CASH'?'pig-money':'building-bank'} size={53} color={a.isArchived?muted:card} stroke={1.8}/><View style={{flex:1}}><Text style={a.isArchived?s.choiceOffText:s.choiceOnText}>{a.name}</Text><Text style={{color:a.isArchived?muted:card}}>{formatMoney(a.currentBalancePaise||0)}</Text></View></TouchableOpacity>)}<TouchableOpacity onPress={()=>router.push('/accounts/add')} style={s.addAccount}><View style={s.addAccountCircle}><TablerIcon name="plus" size={40} color={lime} stroke={2}/></View></TouchableOpacity></View></Page>; }
 /** Language selector screen matching the dark/lime card aesthetic of CurrencyScreen. */
 export function LanguageScreen() {
@@ -466,6 +835,8 @@ const s=StyleSheet.create({
   toggleRow:{marginTop:35,flexDirection:'row',gap:20},typeToggle:{flex:1,height:48,paddingHorizontal:10,borderRadius:24,backgroundColor:card,alignItems:'center',justifyContent:'center'},typeToggleOn:{backgroundColor:lime},typeToggleText:{fontSize:28,fontFamily:FontFamily.extraBold,textTransform:'capitalize',color:lime},fieldLabel:{fontSize:15,fontFamily:FontFamily.bold,color:muted},amountField:{marginTop:2,height:74,borderRadius:12,backgroundColor:card,paddingHorizontal:24,flexDirection:'row',alignItems:'center',gap:20},rupee:{fontSize:48,fontFamily:FontFamily.extraBold,color:lime},amountInput:{flex:1,minWidth:0,padding:0,fontSize:48,fontFamily:FontFamily.extraBold,color:'#fff'},textField:{marginTop:6,height:50,borderRadius:12,backgroundColor:card,paddingHorizontal:14,color:'#fff',fontFamily:FontFamily.semiBold,fontSize:15},selectLabel:{marginBottom:2,fontSize:15,fontFamily:FontFamily.bold,color:muted},compactAccounts:{flexDirection:'row',gap:10},compactAccount:{flex:1,height:50,borderRadius:12,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:8},categoryWrap:{flexDirection:'row',flexWrap:'wrap',columnGap:12,rowGap:15},categoryButton:{height:40,borderRadius:13,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:9,backgroundColor:card},categorySelected:{backgroundColor:lime},categoryText:{fontSize:15,fontFamily:FontFamily.bold,color:lime},noteBox:{minHeight:93,borderRadius:12,backgroundColor:card,padding:10},noteLabel:{fontSize:15,fontFamily:FontFamily.bold,color:lime},noteInput:{marginTop:8,minHeight:47,color:'#fff',textAlignVertical:'top'},rollCard:{marginTop:35,minHeight:99,borderRadius:24,backgroundColor:card,padding:15,flexDirection:'row',alignItems:'flex-start',gap:10},rollTitle:{fontSize:20,fontFamily:FontFamily.bold,color:lime},rollDesc:{marginTop:2,fontSize:12,fontFamily:FontFamily.bold,color:muted},switch:{marginTop:8,width:48,height:26,borderRadius:14,borderWidth:3,borderColor:lime,padding:3,justifyContent:'center'},switchDot:{width:14,height:14,borderRadius:7,backgroundColor:lime},submit:{alignSelf:'center',marginTop:45,minHeight:48,paddingHorizontal:22,borderRadius:24,backgroundColor:lime,alignItems:'center',justifyContent:'center'},submitWide:{alignSelf:'stretch'},submitText:{fontSize:24,fontFamily:FontFamily.extraBold,color:card},
  settingsRow:{minHeight:82,flexDirection:'row',alignItems:'center',gap:14},settingsDivider:{borderBottomWidth:2,borderBottomColor:divider},settingsIcon:{width:50,height:50,borderRadius:14,backgroundColor:card,alignItems:'center',justifyContent:'center'},settingsTitle:{fontSize:16,fontFamily:FontFamily.bold,color:'#fff'},settingsSub:{marginTop:5,fontSize:10,fontFamily:FontFamily.medium,color:'#fff'},dataAction:{minHeight:56,borderRadius:14,paddingHorizontal:16,backgroundColor:card,flexDirection:'row',alignItems:'center',gap:12},dataActionText:{fontSize:16,fontFamily:FontFamily.bold,color:'#fff'},accountChoices:{marginTop:52,gap:50},accountChoiceOn:{height:112,borderRadius:15,paddingHorizontal:30,flexDirection:'row',alignItems:'center',gap:18,backgroundColor:lime},accountChoiceOff:{height:112,borderRadius:15,paddingHorizontal:30,flexDirection:'row',alignItems:'center',gap:18,backgroundColor:card},choiceOnText:{fontSize:32,fontFamily:FontFamily.bold,color:card},choiceOffText:{fontSize:32,fontFamily:FontFamily.bold,color:muted},addAccount:{height:112,borderRadius:15,backgroundColor:card,alignItems:'center',justifyContent:'center'},addAccountCircle:{width:54,height:54,borderWidth:3,borderColor:lime,borderRadius:27,alignItems:'center',justifyContent:'center'},languagePrompt:{marginTop:42,marginHorizontal:9,fontSize:15,fontFamily:FontFamily.bold,color:muted},languageChoices:{marginTop:45,gap:49},languageButton:{height:112,borderRadius:15,alignItems:'center',justifyContent:'center'},languageOn:{backgroundColor:lime},languageOff:{backgroundColor:card},languageText:{fontSize:32,fontFamily:FontFamily.bold},
  currencyChoices:{marginTop:32,gap:18},currencyChoiceOn:{minHeight:96,borderRadius:15,paddingHorizontal:22,paddingVertical:18,flexDirection:'row',alignItems:'center',gap:16,backgroundColor:lime},currencyChoiceOff:{minHeight:96,borderRadius:15,paddingHorizontal:22,paddingVertical:18,flexDirection:'row',alignItems:'center',gap:16,backgroundColor:card},currencyBadge:{width:52,height:52,borderRadius:14,backgroundColor:'transparent',alignItems:'center',justifyContent:'center'},currencyBadgeText:{fontSize:24,fontFamily:FontFamily.extraBold},currencyBadgeTextOn:{color:card},currencyBadgeTextOff:{color:lime},currencyTitleOn:{fontSize:18,fontFamily:FontFamily.bold,color:card},currencyTitleOff:{fontSize:18,fontFamily:FontFamily.bold,color:'#fff'},currencyPreviewOn:{marginTop:4,fontSize:13,fontFamily:FontFamily.semiBold,color:card},currencyPreviewOff:{marginTop:4,fontSize:13,fontFamily:FontFamily.medium,color:muted},
+ simCard:{marginTop:22,borderRadius:18,backgroundColor:card,padding:16,borderWidth:1,borderColor:divider,gap:12},simHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},simTitle:{fontSize:16,fontFamily:FontFamily.bold,color:'#fff'},simSub:{marginTop:2,fontSize:10,fontFamily:FontFamily.bold,color:muted},simPendingPill:{borderRadius:9999,borderWidth:1,borderColor:lime,paddingHorizontal:10,paddingVertical:5,backgroundColor:dark},simPendingPillText:{fontSize:11,fontFamily:FontFamily.bold,color:lime},simPresetGrid:{flexDirection:'row',flexWrap:'wrap',gap:8},simPresetChip:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:8},simPresetText:{fontSize:12,fontFamily:FontFamily.bold,color:lime},simInput:{minHeight:58,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:10,color:'#fff',fontFamily:FontFamily.medium,fontSize:13,textAlignVertical:'top'},simButton:{height:42,borderRadius:21,backgroundColor:lime,alignItems:'center',justifyContent:'center',paddingHorizontal:16},simButtonDisabled:{opacity:0.45},simButtonText:{fontSize:14,fontFamily:FontFamily.extraBold,color:card},simFeedback:{fontSize:12,fontFamily:FontFamily.medium,color:lime},
+ captureStatusPill:{borderRadius:9999,paddingHorizontal:10,paddingVertical:5,borderWidth:1,maxWidth:'48%'},captureStatusOn:{backgroundColor:'rgba(197, 242, 119, 0.14)',borderColor:lime},captureStatusOff:{backgroundColor:dark,borderColor:'#ff7474'},captureStatusText:{fontSize:11,fontFamily:FontFamily.bold},captureStatusTextOn:{color:lime},captureStatusTextOff:{color:'#ff7474'},captureFallbackBox:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,padding:12,gap:4},captureFallbackTitle:{fontSize:13,fontFamily:FontFamily.bold,color:'#fff'},captureFallbackBody:{fontSize:12,fontFamily:FontFamily.regular,color:muted,lineHeight:17},captureAccessBtn:{height:40,borderRadius:20,backgroundColor:lime,alignItems:'center',justifyContent:'center',paddingHorizontal:14},captureAccessBtnText:{fontSize:13,fontFamily:FontFamily.extraBold,color:card},captureToggleRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:10},captureToggleTitle:{fontSize:14,fontFamily:FontFamily.bold,color:'#fff'},captureToggleHint:{marginTop:2,fontSize:11,fontFamily:FontFamily.regular,color:muted},captureAppsLabel:{fontSize:12,fontFamily:FontFamily.bold,color:muted},captureAppChip:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:11,paddingVertical:7},captureAppChipOn:{backgroundColor:lime,borderColor:lime},captureAppText:{fontSize:12,fontFamily:FontFamily.bold,color:'#fff'},captureAppTextOn:{color:card},captureCustomRow:{flexDirection:'row',alignItems:'center',gap:8},captureCustomInput:{flex:1,minWidth:0,height:42,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,color:'#fff',fontFamily:FontFamily.medium,fontSize:12},captureAddBtn:{height:42,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:lime,paddingHorizontal:14,alignItems:'center',justifyContent:'center'},captureAddBtnText:{fontSize:12,fontFamily:FontFamily.bold,color:lime},
 });
 
 export function TransactionRoute() { const params=useLocalSearchParams<{type?:string;accountId?:string}>(); return <AddTransactionScreen mode={params.type==='INCOME'?'income':params.type==='EXPENSE'?'expense':'transaction'} initialAccountId={params.accountId}/>; }

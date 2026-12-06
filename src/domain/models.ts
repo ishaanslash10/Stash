@@ -95,3 +95,51 @@ export interface TransactionFilter {
   endDate?: string; // YYYY-MM-DD
   searchQuery?: string;
 }
+
+export type PendingTransactionStatus = 'pending' | 'approved' | 'dismissed';
+export type PendingTransactionType = 'EXPENSE' | 'INCOME';
+
+export interface NotificationCapturePayload {
+  sourcePackage: string;
+  sourceApp?: string;
+  title?: string;
+  text: string;
+  timestampMs?: number;
+}
+
+export interface ParsedNotificationResult {
+  fingerprint: string;
+  sourceApp: string;
+  sourcePackage: string;
+  rawTitle?: string;
+  rawText: string;
+  parsedAmountPaise: number;
+  parsedType: PendingTransactionType;
+  parsedMerchant: string;
+  normalizedMerchantKey: string;
+  utr?: string;
+  detectedDate: string;
+  detectedAt: string;
+  suggestedCategoryId: string;
+}
+
+export interface PendingTransaction {
+  id: string;
+  fingerprint: string;
+  status: PendingTransactionStatus;
+  sourceApp: string;
+  sourcePackage: string;
+  rawTitle?: string;
+  rawText: string;
+  parsedAmountPaise: number;
+  parsedType: PendingTransactionType;
+  parsedMerchant: string;
+  detectedDate: string;
+  detectedAt: string;
+  suggestedCategoryId?: string;
+  suggestedAccountId?: string;
+  approvedTransactionId?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}

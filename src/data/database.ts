@@ -118,11 +118,53 @@ export async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
     });
   }
 
+  // Migration 2: Pending captured notifications queue
+  if (!appliedVersions.has(2)) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS pending_transactions (
+          id TEXT PRIMARY KEY,
+          fingerprint TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'dismissed')),
+          source_app TEXT NOT NULL,
+          source_package TEXT NOT NULL,
+          raw_title TEXT,
+          raw_text TEXT NOT NULL,
+          parsed_amount_paise INTEGER NOT NULL CHECK (parsed_amount_paise > 0),
+          parsed_type TEXT NOT NULL CHECK (parsed_type IN ('EXPENSE', 'INCOME')),
+          parsed_merchant TEXT NOT NULL,
+          detected_date TEXT NOT NULL,
+          detected_at TEXT NOT NULL,
+          suggested_category_id TEXT,
+          suggested_account_id TEXT,
+          approved_transaction_id TEXT,
+          reviewed_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (suggested_category_id) REFERENCES categories (id) ON DELETE SET NULL,
+          FOREIGN KEY (suggested_account_id) REFERENCES accounts (id) ON DELETE SET NULL,
+          FOREIGN KEY (approved_transaction_id) REFERENCES transactions (id) ON DELETE SET NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_pending_transactions_status_detected
+          ON pending_transactions (status, detected_at DESC);
+
+        INSERT INTO schema_migrations (version, applied_at)
+        VALUES (2, datetime('now'));
+      `);
+    });
+  }
+
   // Check if starter data should be seeded
   await seedDefaultDataIfEmpty(db);
 }
 
-export async function seedDefaultDataIfEmpty(db: SQLite.SQLiteDatabase): Promise<void> {
+export async function seedDefaultDataIfEmpty(
+  db: SQLite.SQLiteDatabase,
+  options?: { includeSampleData?: boolean }
+): Promise<void> {
+  const includeSampleData =
+    options?.includeSampleData ?? (typeof __DEV__ !== 'undefined' && __DEV__);
   const catCount = await db.getFirstAsync<{ count: number }>(
     'SELECT count(*) as count FROM categories;'
   );
@@ -153,46 +195,62 @@ export async function seedDefaultDataIfEmpty(db: SQLite.SQLiteDatabase): Promise
         );
       }
 
-      // 2. Starter accounts
+      // 2. Starter accounts (₹0 in production; sample opening balances in __DEV__ / demo reset)
       await db.runAsync(
         `INSERT INTO accounts (id, name, type, opening_balance_paise, description, is_archived, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 0, ?, ?);`,
-        ['acc-bank', 'Primary Bank', 'BANK', 2500000, 'Main checking account', now, now]
+        [
+          'acc-bank',
+          'Primary Bank',
+          'BANK',
+          includeSampleData ? 2500000 : 0,
+          'Main checking account',
+          now,
+          now,
+        ]
       );
 
       await db.runAsync(
         `INSERT INTO accounts (id, name, type, opening_balance_paise, description, is_archived, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 0, ?, ?);`,
-        ['acc-cash', 'Cash Wallet', 'CASH', 500000, 'Physical cash in hand', now, now]
+        [
+          'acc-cash',
+          'Cash Wallet',
+          'CASH',
+          includeSampleData ? 500000 : 0,
+          'Physical cash in hand',
+          now,
+          now,
+        ]
       );
 
-      // 3. Starter budgets (Food: ₹5,000, Travel: ₹2,000)
-      await db.runAsync(
-        `INSERT INTO budgets (id, category_id, monthly_limit_paise, rollover_enabled, created_at, updated_at)
-         VALUES (?, ?, ?, 1, ?, ?);`,
-        ['b-food', 'cat-food', 500000, now, now]
-      );
+      if (includeSampleData) {
+        // 3. Starter demo budgets (Food: ₹5,000, Travel: ₹2,000)
+        await db.runAsync(
+          `INSERT INTO budgets (id, category_id, monthly_limit_paise, rollover_enabled, created_at, updated_at)
+           VALUES (?, ?, ?, 1, ?, ?);`,
+          ['b-food', 'cat-food', 500000, now, now]
+        );
 
-      await db.runAsync(
-        `INSERT INTO budgets (id, category_id, monthly_limit_paise, rollover_enabled, created_at, updated_at)
-         VALUES (?, ?, ?, 1, ?, ?);`,
-        ['b-travel', 'cat-travel', 200000, now, now]
-      );
+        await db.runAsync(
+          `INSERT INTO budgets (id, category_id, monthly_limit_paise, rollover_enabled, created_at, updated_at)
+           VALUES (?, ?, ?, 1, ?, ?);`,
+          ['b-travel', 'cat-travel', 200000, now, now]
+        );
 
-      // 4. Starter transactions matching the design's sample state
-      // Food expense: ₹3,200
-      await db.runAsync(
-        `INSERT INTO transactions (id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at)
-         VALUES (?, 'EXPENSE', ?, ?, ?, ?, ?, NULL, ?, ?, ?);`,
-        ['tx-food-1', 320000, today, 'Weekly Groceries & Dinner', 'Sample food expense', 'acc-bank', 'cat-food', now, now]
-      );
+        // 4. Starter demo transactions
+        await db.runAsync(
+          `INSERT INTO transactions (id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at)
+           VALUES (?, 'EXPENSE', ?, ?, ?, ?, ?, NULL, ?, ?, ?);`,
+          ['tx-food-1', 320000, today, 'Weekly Groceries & Dinner', 'Sample food expense', 'acc-bank', 'cat-food', now, now]
+        );
 
-      // Travel expense: ₹1,200
-      await db.runAsync(
-        `INSERT INTO transactions (id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at)
-         VALUES (?, 'EXPENSE', ?, ?, ?, ?, ?, NULL, ?, ?, ?);`,
-        ['tx-travel-1', 120000, today, 'Metro & Fuel', 'Sample travel expense', 'acc-bank', 'cat-travel', now, now]
-      );
+        await db.runAsync(
+          `INSERT INTO transactions (id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at)
+           VALUES (?, 'EXPENSE', ?, ?, ?, ?, ?, NULL, ?, ?, ?);`,
+          ['tx-travel-1', 120000, today, 'Metro & Fuel', 'Sample travel expense', 'acc-bank', 'cat-travel', now, now]
+        );
+      }
 
       // Initial settings
       await db.runAsync(
@@ -208,6 +266,7 @@ export async function seedDefaultDataIfEmpty(db: SQLite.SQLiteDatabase): Promise
 export async function resetDatabaseToDemo(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM pending_transactions;
       DELETE FROM refunds;
       DELETE FROM transactions;
       DELETE FROM budgets;
@@ -216,7 +275,7 @@ export async function resetDatabaseToDemo(db: SQLite.SQLiteDatabase): Promise<vo
       DELETE FROM settings;
     `);
   });
-  await seedDefaultDataIfEmpty(db);
+  await seedDefaultDataIfEmpty(db, { includeSampleData: true });
 }
 
 /**
@@ -225,6 +284,7 @@ export async function resetDatabaseToDemo(db: SQLite.SQLiteDatabase): Promise<vo
 export async function clearAllUserData(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM pending_transactions;
       DELETE FROM refunds;
       DELETE FROM transactions;
       DELETE FROM budgets;

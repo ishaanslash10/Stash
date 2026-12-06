@@ -1,12 +1,29 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import { AppState } from 'react-native';
 import {
   Account,
   Category,
   HomeDashboardSummary,
+  NotificationCapturePayload,
+  PendingTransaction,
   Refund,
   Transaction,
 } from '@/domain/models';
+import { NotificationIngestResult } from '@/application/pendingTransactionService';
+import {
+  flushStagedNotifications,
+  isNativeCaptureAvailable,
+  isNotificationListenerPermissionGranted,
+  openNotificationListenerSettings,
+  subscribeToCapturedNotifications,
+  syncNativeCaptureConfig,
+} from '@/application/nativeNotificationBridge';
+import {
+  DEFAULT_ALLOWED_CAPTURE_PACKAGES,
+  normalizePackageList,
+} from '@/constants/notificationSources';
 import { getAppContainer, AppContainer } from '@/application/container';
+import { triggerEaseInOutLayout } from '@/utils/animations';
 import {
   getLanguageConfig,
   LanguageCode,
@@ -164,6 +181,34 @@ interface FinancialContextType {
   resetToDemo: () => Promise<void>;
 
   clearAllData: () => Promise<void>;
+
+  // Pending notification capture & quick categorize
+  pendingTransactions: PendingTransaction[];
+  isQuickCategorizeOpen: boolean;
+  activePendingId: string | null;
+  openQuickCategorize: (pendingId?: string) => void;
+  closeQuickCategorize: () => void;
+  ingestNotification: (payload: NotificationCapturePayload) => Promise<NotificationIngestResult>;
+  approvePendingTransaction: (params: {
+    pendingId: string;
+    accountId: string;
+    categoryId?: string;
+    description?: string;
+    amountPaise?: number;
+    date?: string;
+    note?: string;
+  }) => Promise<void>;
+  dismissPendingTransaction: (pendingId: string) => Promise<void>;
+
+  // Native Android notification auto-capture
+  nativeCaptureSupported: boolean;
+  notificationPermissionGranted: boolean;
+  autoCaptureEnabled: boolean;
+  allowedCapturePackages: string[];
+  refreshNotificationPermission: () => Promise<boolean>;
+  openNotificationSettings: () => Promise<boolean>;
+  setAutoCaptureEnabled: (enabled: boolean) => Promise<void>;
+  setAllowedCapturePackages: (packages: string[]) => Promise<void>;
 }
 
 const FinancialContext = createContext<FinancialContextType | null>(null);
@@ -175,6 +220,17 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [loadState, setLoadState] = useState(() => dataLoader.getState());
   const [currency, setCurrencyState] = useState<CurrencyCode>('INR');
   const [language, setLanguageState] = useState<LanguageCode>('English');
+  const [pendingTransactions, setPendingTransactions] = useState<PendingTransaction[]>([]);
+  const [isQuickCategorizeOpen, setIsQuickCategorizeOpen] = useState(false);
+  const [activePendingId, setActivePendingId] = useState<string | null>(null);
+  const [nativeCaptureSupported] = useState(() => isNativeCaptureAvailable());
+  const [notificationPermissionGranted, setNotificationPermissionGranted] = useState(false);
+  const [autoCaptureEnabled, setAutoCaptureEnabledState] = useState(true);
+  const [allowedCapturePackages, setAllowedCapturePackagesState] = useState<string[]>(() => [
+    ...DEFAULT_ALLOWED_CAPTURE_PACKAGES,
+  ]);
+  const flushInFlightRef = useRef<Promise<void> | null>(null);
+  const hasInitialFlushRef = useRef(false);
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -191,7 +247,19 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setContainer(appContainer);
       }
 
-      const [dashData, accs, cats, txs, refs, savedCurrency, savedLanguage] = await Promise.all([
+      const [
+        dashData,
+        accs,
+        cats,
+        txs,
+        refs,
+        savedCurrency,
+        savedLanguage,
+        pending,
+        savedAutoCaptureEnabled,
+        savedAllowedPackages,
+        permGranted,
+      ] = await Promise.all([
         appContainer.dashboardService.getHomeDashboard(currentMonth),
         appContainer.accountService.getAccountsWithBalances(true),
         appContainer.categoryService.getCategories(),
@@ -199,10 +267,29 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         appContainer.refundService.getAllRefunds(),
         appContainer.settingsService.getCurrency(),
         appContainer.settingsService.getLanguage(),
+        appContainer.pendingTransactionService.getPendingTransactions(),
+        appContainer.settingsService.getAutoCaptureEnabled(),
+        appContainer.settingsService.getAllowedCapturePackages(),
+        isNotificationListenerPermissionGranted(),
       ]);
+
+      if (dataLoader.getState().isInitialized) {
+        triggerEaseInOutLayout();
+      }
 
       setCurrencyState(getCurrencyConfig(savedCurrency).code);
       setLanguageState(getLanguageConfig(savedLanguage).code);
+      setAutoCaptureEnabledState(savedAutoCaptureEnabled);
+      setAllowedCapturePackagesState(savedAllowedPackages);
+      setNotificationPermissionGranted(permGranted);
+      void syncNativeCaptureConfig(savedAutoCaptureEnabled, savedAllowedPackages).catch(() => undefined);
+      setPendingTransactions(pending);
+      setActivePendingId((prev) =>
+        prev && pending.some((item) => item.id === prev) ? prev : (pending[0]?.id ?? null)
+      );
+      if (pending.length === 0) {
+        setIsQuickCategorizeOpen(false);
+      }
 
       return {
         dashboard: dashData,
@@ -379,6 +466,138 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await runMutation((appContainer) => appContainer.settingsService.clearAllData());
   };
 
+  const openQuickCategorize = useCallback(
+    (pendingId?: string) => {
+      if (pendingId) {
+        setActivePendingId(pendingId);
+        setIsQuickCategorizeOpen(true);
+        return;
+      }
+      setIsQuickCategorizeOpen(true);
+    },
+    []
+  );
+
+  const closeQuickCategorize = useCallback(() => {
+    setIsQuickCategorizeOpen(false);
+  }, []);
+
+  const ingestNotification = useCallback(
+    async (payload: NotificationCapturePayload): Promise<NotificationIngestResult> => {
+      const activeContainer = containerRef.current ?? (await getAppContainer());
+      const res = await activeContainer.pendingTransactionService.ingestNotification(payload);
+      if (res.outcome === 'queued') {
+        await refresh();
+        if (res.item) {
+          setActivePendingId(res.item.id);
+        }
+      }
+      return res;
+    },
+    [refresh]
+  );
+
+  const approvePendingTransaction = async (params: {
+    pendingId: string;
+    accountId: string;
+    categoryId?: string;
+    description?: string;
+    amountPaise?: number;
+    date?: string;
+    note?: string;
+  }) => {
+    await runMutation((appContainer) =>
+      appContainer.pendingTransactionService.approvePendingTransaction(params)
+    );
+  };
+
+  const dismissPendingTransaction = async (pendingId: string) => {
+    await runMutation((appContainer) =>
+      appContainer.pendingTransactionService.dismissPendingTransaction(pendingId)
+    );
+  };
+
+  const refreshNotificationPermission = useCallback(async () => {
+    const granted = await isNotificationListenerPermissionGranted();
+    setNotificationPermissionGranted(granted);
+    return granted;
+  }, []);
+
+  const openNotificationSettings = useCallback(async () => {
+    return openNotificationListenerSettings();
+  }, []);
+
+  const setAutoCaptureEnabled = useCallback(async (enabled: boolean) => {
+    const activeContainer = containerRef.current ?? (await getAppContainer());
+    await activeContainer.settingsService.setAutoCaptureEnabled(enabled);
+    const allowed = await activeContainer.settingsService.getAllowedCapturePackages();
+    setAutoCaptureEnabledState(enabled);
+    await syncNativeCaptureConfig(enabled, allowed).catch(() => undefined);
+  }, []);
+
+  const setAllowedCapturePackages = useCallback(async (packages: string[]) => {
+    const normalized = normalizePackageList(packages);
+    const activeContainer = containerRef.current ?? (await getAppContainer());
+    await activeContainer.settingsService.setAllowedCapturePackages(normalized);
+    const enabled = await activeContainer.settingsService.getAutoCaptureEnabled();
+    setAllowedCapturePackagesState(normalized);
+    await syncNativeCaptureConfig(enabled, normalized).catch(() => undefined);
+  }, []);
+
+  const flushNativeStagedNotifications = useCallback(async () => {
+    if (!nativeCaptureSupported) return;
+    if (flushInFlightRef.current) return flushInFlightRef.current;
+
+    const op = (async () => {
+      const activeContainer = containerRef.current ?? (await getAppContainer());
+      const enabled = await activeContainer.settingsService.getAutoCaptureEnabled();
+      if (!enabled) return;
+
+      const summary = await flushStagedNotifications({
+        ingest: (payload) =>
+          activeContainer.pendingTransactionService.ingestNotification(payload),
+      });
+
+      if (summary.queued > 0) {
+        await refresh();
+      }
+    })().finally(() => {
+      if (flushInFlightRef.current === op) {
+        flushInFlightRef.current = null;
+      }
+    });
+
+    flushInFlightRef.current = op;
+    return op;
+  }, [nativeCaptureSupported, refresh]);
+
+  useEffect(() => {
+    if (!nativeCaptureSupported || !loadState.isInitialized || hasInitialFlushRef.current) {
+      return;
+    }
+    hasInitialFlushRef.current = true;
+    void flushNativeStagedNotifications().catch(() => undefined);
+  }, [flushNativeStagedNotifications, loadState.isInitialized, nativeCaptureSupported]);
+
+  useEffect(() => {
+    if (!nativeCaptureSupported) return;
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      void refreshNotificationPermission().catch(() => undefined);
+      void flushNativeStagedNotifications().catch(() => undefined);
+    });
+
+    const unsubscribeNative = subscribeToCapturedNotifications(() => {
+      void flushNativeStagedNotifications().catch(() => undefined);
+    });
+
+    return () => {
+      appStateSub.remove();
+      unsubscribeNative();
+    };
+  }, [flushNativeStagedNotifications, nativeCaptureSupported, refreshNotificationPermission]);
+
   const setCurrency = useCallback(async (code: CurrencyCode) => {
     const normalized = getCurrencyConfig(code).code;
     const activeContainer = containerRef.current ?? container;
@@ -462,6 +681,22 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         removeBudget,
         resetToDemo,
         clearAllData,
+        pendingTransactions,
+        isQuickCategorizeOpen,
+        activePendingId,
+        openQuickCategorize,
+        closeQuickCategorize,
+        ingestNotification,
+        approvePendingTransaction,
+        dismissPendingTransaction,
+        nativeCaptureSupported,
+        notificationPermissionGranted,
+        autoCaptureEnabled,
+        allowedCapturePackages,
+        refreshNotificationPermission,
+        openNotificationSettings,
+        setAutoCaptureEnabled,
+        setAllowedCapturePackages,
       }}
     >
       {children}
