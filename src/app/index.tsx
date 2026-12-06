@@ -8,29 +8,32 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { TablerIcon, TablerIconName } from '@/components/TablerIcon';
-import { Colors, MaxContentWidth } from '@/constants/theme';
+import { resolveCategoryIcon } from '@/components/StashNativeScreens';
+import { Colors, getFloatingNavBottomOffset, MaxContentWidth } from '@/constants/theme';
 import { FontFamily } from '@/constants/fonts';
+import { TranslationKey } from '@/constants/i18n';
 import { useFinancial } from '@/context/FinancialContext';
-import { formatCurrency, toRupees } from '@/domain/money';
 
-const QUICK_ACTIONS = [
-  { id: 'INCOME', label: 'Income', icon: 'arrow-down-left' as const },
-  { id: 'EXPENSE', label: 'Expense', icon: 'arrow-up-right' as const },
-  { id: 'TRANSFER', label: 'Transfer', icon: 'arrow-left-right' as const },
+const QUICK_ACTIONS: { id: string; labelKey: TranslationKey; icon: 'arrow-down-left' | 'arrow-up-right' | 'arrow-left-right' }[] = [
+  { id: 'INCOME', labelKey: 'common.income', icon: 'arrow-down-left' },
+  { id: 'EXPENSE', labelKey: 'common.expense', icon: 'arrow-up-right' },
+  { id: 'TRANSFER', labelKey: 'common.transfer', icon: 'arrow-left-right' },
 ];
 
-const NAV_ITEMS = [
-  { label: 'Home', icon: 'home' as const, route: '/' },
-  { label: 'Budgets', icon: 'chart-pie' as const, route: '/budgets' },
-  { label: 'Activity', icon: 'arrow-left-right' as const, route: '/activity' },
-  { label: 'Settings', icon: 'adjustments' as const, route: '/settings' },
+const NAV_ITEMS: { id: string; labelKey: TranslationKey; icon: TablerIconName; route: string }[] = [
+  { id: 'Home', labelKey: 'nav.home', icon: 'home', route: '/' },
+  { id: 'Budgets', labelKey: 'nav.budgets', icon: 'chart-pie', route: '/budgets' },
+  { id: 'Activity', labelKey: 'nav.activity', icon: 'arrow-left-right', route: '/activity' },
+  { id: 'Settings', labelKey: 'nav.settings', icon: 'adjustments', route: '/settings' },
 ];
 
 export default function HomeScreen() {
-  const { dashboard, isInitialized, isLoading, error, retry } = useFinancial();
+  const { dashboard, isInitialized, isLoading, error, retry, formatMoney, t } = useFinancial();
+  const insets = useSafeAreaInsets();
+  const navBottom = getFloatingNavBottomOffset(insets.bottom);
 
   if (!isInitialized || !dashboard) {
     return (
@@ -40,15 +43,15 @@ export default function HomeScreen() {
         ) : (
           <>
             <Text style={{ color: Colors.textPrimary, textAlign: 'center', marginBottom: 18 }}>
-              {error || 'Financial data could not be loaded.'}
+              {error || t('home.loadError')}
             </Text>
             <Pressable
               onPress={() => { void retry().catch(() => undefined); }}
               style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel="Retry loading financial data"
+              accessibilityLabel={t('home.retryA11y')}
             >
-              <Text style={styles.retryButtonText}>Try again</Text>
+              <Text style={styles.retryButtonText}>{t('common.tryAgain')}</Text>
             </Pressable>
           </>
         )}
@@ -56,7 +59,7 @@ export default function HomeScreen() {
     );
   }
 
-  const budgets = dashboard.budgets.slice(0, 2);
+  const budgets = dashboard.budgets;
   const pressAction = (id: string) => {
     if (id === 'INCOME') router.push('/income' as any);
     else if (id === 'EXPENSE') router.push('/expense' as any);
@@ -70,76 +73,83 @@ export default function HomeScreen() {
         <View style={styles.center}>
           <ScrollView
             style={styles.scrollView}
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[styles.content, { paddingBottom: Math.max(96, navBottom + 72) }]}
             showsVerticalScrollIndicator={false}
           >
             <View style={styles.header}>
               <Image source={require('@/assets/images/wordmark.svg')} style={styles.brand} contentFit="contain" accessibilityLabel="STASH" />
-              <Text style={styles.tagline}>MONEY, IN YOUR CONTROL</Text>
+              <Text style={styles.tagline}>{t('home.tagline')}</Text>
             </View>
 
             <View style={styles.balanceCard}>
-              <Text style={styles.balanceLabel}>TOTAL BALANCE</Text>
+              <Text style={styles.balanceLabel}>{t('home.totalBalance')}</Text>
               <Text style={styles.balanceAmount}>
-                {formatCurrency(dashboard.totalBalancePaise)}
+                {formatMoney(dashboard.totalBalancePaise)}
               </Text>
               <Text style={styles.spending}>
-                Spent this month  {formatCurrency(dashboard.monthlySpendingPaise, '₹', false)}
+                {t('home.spentThisMonth')}  {formatMoney(dashboard.monthlySpendingPaise, false)}
               </Text>
             </View>
 
             <View style={styles.quickSection}>
-              <Text style={styles.quickTitle}>Quick Actions</Text>
+              <Text style={styles.quickTitle}>{t('home.quickActions')}</Text>
               <View style={styles.quickGrid}>
-                {QUICK_ACTIONS.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => pressAction(item.id)}
-                    style={({ pressed }) => [styles.quickCard, pressed && styles.pressed]}
-                    accessibilityRole="button"
-                    accessibilityLabel={item.label}
-                  >
-                    <View style={styles.iconTile}>
-                      <TablerIcon name={item.icon} size={30} stroke={2.5} color="#111114" />
-                    </View>
-                    <Text style={styles.quickLabel}>{item.label}</Text>
-                  </Pressable>
-                ))}
+                {QUICK_ACTIONS.map((item) => {
+                  const actionLabel = t(item.labelKey);
+                  return (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => pressAction(item.id)}
+                      style={({ pressed }) => [styles.quickCard, pressed && styles.pressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={actionLabel}
+                    >
+                      <View style={styles.iconTile}>
+                        <TablerIcon name={item.icon} size={30} stroke={2.5} color="#111114" />
+                      </View>
+                      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={styles.quickLabel}>
+                        {actionLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
 
             <View style={styles.budgetSection}>
               <View style={styles.budgetHeading}>
-                <Text style={styles.budgetTitle}>Monthly Budget</Text>
+                <Text style={styles.budgetTitle}>{t('home.monthlyBudget')}</Text>
                 <Pressable
                   onPress={() => router.push('/budgets')}
                   hitSlop={10}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.viewAll}>View all↗</Text>
+                  <Text style={styles.viewAll}>{t('home.viewAll')}</Text>
                 </Pressable>
               </View>
               <View style={styles.budgetCard}>
                 {budgets.length === 0 ? (
-                  <Text style={styles.emptyBudgets}>No budgets set for this month.</Text>
+                  <Text style={styles.emptyBudgets}>{t('home.noBudgets')}</Text>
                 ) : budgets.map((item, index) => {
                   const name = item.categoryName;
-                  const spent = Math.round(toRupees(item.spentPaise)).toLocaleString('en-IN');
-                  const allocated = Math.round(toRupees(item.effectiveLimitPaise)).toLocaleString('en-IN');
                   const percent = Math.min(Math.max(item.percentage, 0), 100);
                   return (
                     <View
                       key={item.categoryId}
-                      style={index === 0 && budgets.length > 1 ? styles.firstBudget : index > 0 ? styles.nextBudget : undefined}
+                      style={index > 0 ? styles.budgetItemDivided : undefined}
                     >
-                      {index > 0 && <View style={styles.divider} />}
                       <View style={styles.budgetRow}>
                         <View style={styles.iconTile}>
-                          <TablerIcon name={name.toLowerCase().includes('food') ? 'pizza' : 'train'} size={21} stroke={2.3} color="#111114" />
+                          <TablerIcon name={resolveCategoryIcon(item.categoryIcon, name, 'receipt')} size={21} stroke={2.3} color="#111114" />
                         </View>
                         <View style={styles.budgetCopy}>
                           <Text style={styles.categoryName}>{name}</Text>
-                          <Text style={styles.categoryAmount}>₹{spent} of ₹{allocated}</Text>
+                          <Text style={styles.categoryAmount}>
+                            {t('home.budgetProgress', {
+                              spent: formatMoney(item.spentPaise, false),
+                              allocated: formatMoney(item.effectiveLimitPaise, false),
+                            })}
+                          </Text>
                         </View>
                         <Text style={styles.percent}>{Math.round(item.percentage)}%</Text>
                       </View>
@@ -156,22 +166,28 @@ export default function HomeScreen() {
               </View>
             </View>
           </ScrollView>
-          <View style={styles.navPosition} pointerEvents="box-none">
+          <View style={[styles.navPosition, { bottom: navBottom }]} pointerEvents="box-none">
             <View style={styles.navBar} accessibilityRole="tablist">
               {NAV_ITEMS.map((item) => {
-                const selected = item.label === 'Home';
+                const selected = item.id === 'Home';
+                const navLabel = t(item.labelKey);
                 return (
                   <Pressable
-                    key={item.label}
+                    key={item.id}
                     onPress={() => !selected && router.push(item.route as any)}
                     style={styles.navButton}
                     accessibilityRole="tab"
-                    accessibilityLabel={item.label}
+                    accessibilityLabel={navLabel}
                     accessibilityState={{ selected }}
                   >
-                    <TablerIcon name={item.icon as TablerIconName} size={22} stroke={1.8} color={selected ? Colors.accent : Colors.navInactive} />
-                    <Text style={[styles.navLabel, selected ? styles.activeNavLabel : styles.inactiveNavLabel]}>
-                      {item.label}
+                    <TablerIcon name={item.icon} size={22} stroke={1.8} color={selected ? Colors.accent : Colors.navInactive} />
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.78}
+                      style={[styles.navLabel, selected ? styles.activeNavLabel : styles.inactiveNavLabel]}
+                    >
+                      {navLabel}
                     </Text>
                   </Pressable>
                 );
@@ -190,7 +206,7 @@ const styles = StyleSheet.create({
   retryButton: { minWidth: 120, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 9999, backgroundColor: Colors.accent, alignItems: 'center' },
   retryButtonText: { color: '#111114', fontFamily: FontFamily.bold, fontSize: 14, fontWeight: '700' },
   safeArea: { flex: 1, backgroundColor: '#0b0b0f' },
-  center: { width: '100%', maxWidth: 393, maxHeight: '100%', aspectRatio: 393 / 852, alignSelf: 'center', position: 'relative', alignItems: 'center' },
+  center: { flex: 1, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center', position: 'relative', alignItems: 'center' },
   scrollView: { flex: 1, width: '100%', maxWidth: MaxContentWidth },
   content: { paddingHorizontal: 23, paddingTop: 55, paddingBottom: 96 },
   header: { marginBottom: 35 },
@@ -203,19 +219,17 @@ const styles = StyleSheet.create({
   quickSection: { marginTop: 35 },
   quickTitle: { marginBottom: 18, fontFamily: FontFamily.bold, color: '#fff', fontSize: 18, fontWeight: '700' },
   quickGrid: { flexDirection: 'row', gap: 30, width: '100%' },
-  quickCard: { flex: 1, height: 100, borderRadius: 16, backgroundColor: '#19191f', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  quickCard: { flex: 1, height: 100, borderRadius: 16, backgroundColor: '#19191f', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 6 },
   pressed: { opacity: 0.78 },
   iconTile: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#c5f277', alignItems: 'center', justifyContent: 'center' },
-  quickLabel: { fontFamily: FontFamily.bold, color: '#fff', fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  quickLabel: { width: '100%', fontFamily: FontFamily.bold, color: '#fff', fontSize: 14, fontWeight: '700', textAlign: 'center' },
   budgetSection: { marginTop: 20 },
   budgetHeading: { marginBottom: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   budgetTitle: { fontFamily: FontFamily.bold, color: '#fff', fontSize: 20, fontWeight: '700' },
   viewAll: { fontFamily: FontFamily.regular, color: '#c5f277', fontSize: 14 },
-  budgetCard: { borderRadius: 20, backgroundColor: '#19191f', paddingHorizontal: 22, paddingVertical: 22 },
+  budgetCard: { borderRadius: 20, backgroundColor: '#19191f', paddingHorizontal: 22, paddingVertical: 20 },
   emptyBudgets: { paddingVertical: 16, textAlign: 'center', color: '#747480', fontFamily: FontFamily.regular, fontSize: 14 },
-  firstBudget: { paddingBottom: 20 },
-  nextBudget: { paddingTop: 20 },
-  divider: { height: 1, backgroundColor: '#33333b', marginHorizontal: -13, marginBottom: 20 },
+  budgetItemDivided: { marginTop: 20, paddingTop: 20, borderTopWidth: 1, borderTopColor: '#33333b' },
   budgetRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   budgetCopy: { flex: 1, minWidth: 0, justifyContent: 'center' },
   categoryName: { fontFamily: FontFamily.bold, color: '#fff', fontSize: 14, fontWeight: '700' },
@@ -223,9 +237,9 @@ const styles = StyleSheet.create({
   percent: { fontFamily: FontFamily.bold, color: '#fff', fontSize: 16, fontWeight: '700' },
   progressTrack: { height: 9, marginTop: 24, borderRadius: 9999, overflow: 'hidden', backgroundColor: '#33333b' },
   progressFill: { height: '100%', borderRadius: 9999, backgroundColor: '#c5f277' },
-  navPosition: { position: 'absolute', left: 0, right: 0, bottom: 14, alignItems: 'center', zIndex: 10 },
+  navPosition: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 10 },
   navBar: { flexDirection: 'row', width: '100%', maxWidth: 347, height: 50, borderRadius: 9999, alignItems: 'center', justifyContent: 'space-around', backgroundColor: '#19191f' },
-  navButton: { width: 63, minWidth: 63, height: 50, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  navButton: { width: 63, minWidth: 63, paddingHorizontal: 2, height: 50, flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 },
   navLabel: { fontFamily: FontFamily.medium, fontSize: 8 },
   activeNavLabel: { color: '#fff', fontFamily: FontFamily.bold },
   inactiveNavLabel: { color: '#747480', fontFamily: FontFamily.medium },

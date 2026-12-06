@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useFinancial } from '@/context/FinancialContext';
 
 interface ScreenHeaderProps {
   title: string;
@@ -11,6 +12,7 @@ interface ScreenHeaderProps {
 }
 
 export const ScreenHeader: React.FC<ScreenHeaderProps> = ({ title, onBack, bottomSpacing = 0 }) => {
+  const { t } = useFinancial();
   const handleBack = () => {
     if (onBack) {
       onBack();
@@ -27,13 +29,13 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({ title, onBack, botto
         onPress={handleBack}
         hitSlop={{ top: 22, bottom: 22, left: 23, right: 23 }}
         accessibilityRole="button"
-        accessibilityLabel="Go back"
+        accessibilityLabel={t('common.goBack')}
       >
         <Feather name="arrow-left" size={17} color="#0b0b0f" />
       </TouchableOpacity>
 
       <View style={styles.titlePill}>
-        <Text numberOfLines={1} style={styles.titleText}>{title}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={styles.titleText}>{title}</Text>
       </View>
 
       {/* Spacer to balance the layout horizontally */}

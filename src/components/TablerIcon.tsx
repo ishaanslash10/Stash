@@ -79,6 +79,11 @@ const paths: Record<TablerIconName, string[]> = {
   wallet: ['M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12', 'M20 12v4h-4a2 2 0 0 1 0 -4h4'],
 };
 
+/** Returns whether a value is a supported `TablerIconName`. */
+export function isTablerIconName(name: unknown): name is TablerIconName {
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(paths, name);
+}
+
 export function TablerIcon({
   name,
   size = 24,
@@ -94,11 +99,12 @@ export function TablerIcon({
   fill?: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const resolvedName: TablerIconName = isTablerIconName(name) ? name : 'receipt';
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill={fill} style={style}>
-      {paths[name].map((d, index) => (
+      {paths[resolvedName].map((d, index) => (
         <Path
-          key={`${name}-${index}`}
+          key={`${resolvedName}-${index}`}
           d={d}
           fill={fill}
           stroke={color}

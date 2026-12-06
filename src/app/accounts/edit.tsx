@@ -11,30 +11,30 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
+import { TranslationKey } from '@/constants/i18n';
 import { useFinancial } from '@/context/FinancialContext';
 import { AccountType } from '@/domain/models';
-import { parseCurrencyInput, toRupees } from '@/domain/money';
 import { Ionicons } from '@expo/vector-icons';
 
-const ACCOUNT_TYPES: { type: AccountType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { type: 'BANK', label: 'Bank Account', icon: 'business-outline' },
-  { type: 'CASH', label: 'Cash / Wallet', icon: 'cash-outline' },
-  { type: 'SAVINGS', label: 'Savings', icon: 'shield-checkmark-outline' },
-  { type: 'CREDIT', label: 'Credit Card', icon: 'card-outline' },
-  { type: 'OTHER', label: 'Other', icon: 'wallet-outline' },
+const ACCOUNT_TYPES: { type: AccountType; labelKey: TranslationKey; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { type: 'BANK', labelKey: 'accounts.typeBank', icon: 'business-outline' },
+  { type: 'CASH', labelKey: 'accounts.typeCash', icon: 'cash-outline' },
+  { type: 'SAVINGS', labelKey: 'accounts.typeSavings', icon: 'shield-checkmark-outline' },
+  { type: 'CREDIT', labelKey: 'accounts.typeCredit', icon: 'card-outline' },
+  { type: 'OTHER', labelKey: 'accounts.typeOther', icon: 'wallet-outline' },
 ];
 
 export default function EditAccountScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const accountId = params.id;
 
-  const { accounts, updateAccount } = useFinancial();
+  const { accounts, updateAccount, currencySymbol, toBasePaise, toInputAmount, t } = useFinancial();
   const account = accounts.find((a) => a.id === accountId);
 
   const [name, setName] = useState(() => account?.name || '');
   const [type, setType] = useState<AccountType>(() => account?.type || 'BANK');
   const [openingBalance, setOpeningBalance] = useState(() =>
-    account ? toRupees(account.openingBalancePaise).toString() : '0'
+    account ? toInputAmount(account.openingBalancePaise) : '0'
   );
   const [description, setDescription] = useState(() => account?.description || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -42,9 +42,9 @@ export default function EditAccountScreen() {
   if (!account) {
     return (
       <View style={[styles.screenWrapper, { justifyContent: 'center', alignItems: 'center' }]}>
-        <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>Account not found.</Text>
+        <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>{t('accounts.notFound')}</Text>
         <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
-          <Text style={{ color: Colors.accent, fontWeight: '700' }}>Go Back</Text>
+          <Text style={{ color: Colors.accent, fontWeight: '700' }}>{t('common.goBack')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -52,10 +52,10 @@ export default function EditAccountScreen() {
 
   const handleUpdate = async () => {
     if (!name.trim()) {
-      Alert.alert('Required', 'Please enter an account name.');
+      Alert.alert(t('common.required'), t('accounts.enterName'));
       return;
     }
-    const paise = parseCurrencyInput(openingBalance);
+    const paise = toBasePaise(openingBalance);
 
     try {
       setIsSubmitting(true);
@@ -68,7 +68,7 @@ export default function EditAccountScreen() {
       });
       router.back();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      Alert.alert(t('common.error'), err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -84,8 +84,8 @@ export default function EditAccountScreen() {
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
             </TouchableOpacity>
             <View>
-              <Text style={styles.headerTitle}>Edit Account</Text>
-              <Text style={styles.headerSubtitle}>MODIFY SETTINGS</Text>
+              <Text style={styles.headerTitle}>{t('accounts.editTitle')}</Text>
+              <Text style={styles.headerSubtitle}>{t('accounts.editSubtitle')}</Text>
             </View>
             <View style={{ width: 40 }} />
           </View>
@@ -96,7 +96,7 @@ export default function EditAccountScreen() {
           >
             {/* Account Name */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>ACCOUNT NAME</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.nameLabel')}</Text>
               <TextInput
                 style={styles.textInput}
                 value={name}
@@ -106,26 +106,26 @@ export default function EditAccountScreen() {
 
             {/* Account Type Selector */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>ACCOUNT TYPE</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.typeLabel')}</Text>
               <View style={styles.typeGrid}>
-                {ACCOUNT_TYPES.map((t) => {
-                  const isSelected = type === t.type;
+                {ACCOUNT_TYPES.map((item) => {
+                  const isSelected = type === item.type;
                   return (
                     <TouchableOpacity
-                      key={t.type}
+                      key={item.type}
                       style={[styles.typeTile, isSelected && styles.typeTileSelected]}
-                      onPress={() => setType(t.type)}
+                      onPress={() => setType(item.type)}
                       activeOpacity={0.8}
                     >
                       <View style={[styles.typeIconBox, isSelected && styles.typeIconBoxSelected]}>
                         <Ionicons
-                          name={t.icon}
+                          name={item.icon}
                           size={18}
                           color={isSelected ? Colors.background : Colors.accent}
                         />
                       </View>
                       <Text style={[styles.typeTileText, isSelected && styles.typeTileTextSelected]}>
-                        {t.label}
+                        {t(item.labelKey)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -135,9 +135,9 @@ export default function EditAccountScreen() {
 
             {/* Opening Balance */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>OPENING BALANCE (₹)</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.openingBalanceLabel', { symbol: currencySymbol })}</Text>
               <View style={styles.amountInputRow}>
-                <Text style={styles.currencyPrefix}>₹</Text>
+                <Text style={styles.currencyPrefix}>{currencySymbol}</Text>
                 <TextInput
                   style={styles.amountInput}
                   keyboardType="numeric"
@@ -149,7 +149,7 @@ export default function EditAccountScreen() {
 
             {/* Description */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>NOTE / DESCRIPTION (OPTIONAL)</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.noteLabel')}</Text>
               <TextInput
                 style={[styles.textInput, styles.textArea]}
                 value={description}
@@ -166,7 +166,7 @@ export default function EditAccountScreen() {
               activeOpacity={0.85}
             >
               <Text style={styles.saveButtonText}>
-                {isSubmitting ? 'Saving...' : 'Save Changes'}
+                {isSubmitting ? t('common.saving') : t('txEdit.saveChanges')}
               </Text>
             </TouchableOpacity>
           </ScrollView>

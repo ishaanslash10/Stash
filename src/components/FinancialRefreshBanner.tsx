@@ -4,23 +4,23 @@ import { FontFamily } from '@/constants/fonts';
 import { useFinancial } from '@/context/FinancialContext';
 
 export function FinancialRefreshBanner() {
-  const { refreshError, isLoading, retry } = useFinancial();
+  const { refreshError, isLoading, retry, t } = useFinancial();
   if (!refreshError) return null;
 
   return (
     <View style={styles.position} pointerEvents="box-none">
       <View style={styles.banner} accessibilityRole="alert">
         <Text style={styles.message}>
-          {isLoading ? 'Updating financial data…' : `Data may be out of date: ${refreshError}`}
+          {isLoading ? t('banner.updating') : t('banner.stale', { error: refreshError })}
         </Text>
         <Pressable
           onPress={() => { void retry().catch(() => undefined); }}
           disabled={isLoading}
           accessibilityRole="button"
-          accessibilityLabel="Retry financial data refresh"
+          accessibilityLabel={t('banner.retryA11y')}
           style={({ pressed }) => [styles.retry, pressed && !isLoading && styles.pressed]}
         >
-          <Text style={styles.retryText}>{isLoading ? 'Retrying…' : 'Retry'}</Text>
+          <Text style={styles.retryText}>{isLoading ? t('banner.retrying') : t('banner.retry')}</Text>
         </Pressable>
       </View>
     </View>

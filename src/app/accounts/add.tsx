@@ -11,21 +11,21 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
+import { TranslationKey } from '@/constants/i18n';
 import { useFinancial } from '@/context/FinancialContext';
 import { AccountType } from '@/domain/models';
-import { parseCurrencyInput } from '@/domain/money';
 import { Ionicons } from '@expo/vector-icons';
 
-const ACCOUNT_TYPES: { type: AccountType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { type: 'BANK', label: 'Bank Account', icon: 'business-outline' },
-  { type: 'CASH', label: 'Cash / Wallet', icon: 'cash-outline' },
-  { type: 'SAVINGS', label: 'Savings', icon: 'shield-checkmark-outline' },
-  { type: 'CREDIT', label: 'Credit Card', icon: 'card-outline' },
-  { type: 'OTHER', label: 'Other', icon: 'wallet-outline' },
+const ACCOUNT_TYPES: { type: AccountType; labelKey: TranslationKey; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { type: 'BANK', labelKey: 'accounts.typeBank', icon: 'business-outline' },
+  { type: 'CASH', labelKey: 'accounts.typeCash', icon: 'cash-outline' },
+  { type: 'SAVINGS', labelKey: 'accounts.typeSavings', icon: 'shield-checkmark-outline' },
+  { type: 'CREDIT', labelKey: 'accounts.typeCredit', icon: 'card-outline' },
+  { type: 'OTHER', labelKey: 'accounts.typeOther', icon: 'wallet-outline' },
 ];
 
 export default function AddAccountScreen() {
-  const { createAccount } = useFinancial();
+  const { createAccount, currencySymbol, toBasePaise, t } = useFinancial();
 
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('BANK');
@@ -35,10 +35,10 @@ export default function AddAccountScreen() {
 
   const handleSave = async () => {
     if (!name.trim()) {
-      Alert.alert('Required', 'Please enter an account name.');
+      Alert.alert(t('common.required'), t('accounts.enterName'));
       return;
     }
-    const paise = parseCurrencyInput(openingBalance || '0');
+    const paise = toBasePaise(openingBalance || '0');
 
     try {
       setIsSubmitting(true);
@@ -50,7 +50,7 @@ export default function AddAccountScreen() {
       });
       router.back();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      Alert.alert(t('common.error'), err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -66,8 +66,8 @@ export default function AddAccountScreen() {
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
             </TouchableOpacity>
             <View>
-              <Text style={styles.headerTitle}>New Account</Text>
-              <Text style={styles.headerSubtitle}>ADD FINANCIAL SOURCE</Text>
+              <Text style={styles.headerTitle}>{t('accounts.newTitle')}</Text>
+              <Text style={styles.headerSubtitle}>{t('accounts.newSubtitle')}</Text>
             </View>
             <View style={{ width: 40 }} />
           </View>
@@ -78,10 +78,10 @@ export default function AddAccountScreen() {
           >
             {/* Account Name */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>ACCOUNT NAME</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.nameLabel')}</Text>
               <TextInput
                 style={styles.textInput}
-                placeholder="e.g. HDFC Salary, Cash in Pocket"
+                placeholder={t('accounts.namePlaceholder')}
                 placeholderTextColor={Colors.textSecondary}
                 value={name}
                 onChangeText={setName}
@@ -91,26 +91,26 @@ export default function AddAccountScreen() {
 
             {/* Account Type Selector */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>ACCOUNT TYPE</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.typeLabel')}</Text>
               <View style={styles.typeGrid}>
-                {ACCOUNT_TYPES.map((t) => {
-                  const isSelected = type === t.type;
+                {ACCOUNT_TYPES.map((item) => {
+                  const isSelected = type === item.type;
                   return (
                     <TouchableOpacity
-                      key={t.type}
+                      key={item.type}
                       style={[styles.typeTile, isSelected && styles.typeTileSelected]}
-                      onPress={() => setType(t.type)}
+                      onPress={() => setType(item.type)}
                       activeOpacity={0.8}
                     >
                       <View style={[styles.typeIconBox, isSelected && styles.typeIconBoxSelected]}>
                         <Ionicons
-                          name={t.icon}
+                          name={item.icon}
                           size={18}
                           color={isSelected ? Colors.background : Colors.accent}
                         />
                       </View>
                       <Text style={[styles.typeTileText, isSelected && styles.typeTileTextSelected]}>
-                        {t.label}
+                        {t(item.labelKey)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -120,9 +120,9 @@ export default function AddAccountScreen() {
 
             {/* Opening Balance */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>STARTING BALANCE (₹)</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.startingBalanceLabel', { symbol: currencySymbol })}</Text>
               <View style={styles.amountInputRow}>
-                <Text style={styles.currencyPrefix}>₹</Text>
+                <Text style={styles.currencyPrefix}>{currencySymbol}</Text>
                 <TextInput
                   style={styles.amountInput}
                   keyboardType="numeric"
@@ -136,10 +136,10 @@ export default function AddAccountScreen() {
 
             {/* Description */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>NOTE / DESCRIPTION (OPTIONAL)</Text>
+              <Text style={styles.fieldLabel}>{t('accounts.noteLabel')}</Text>
               <TextInput
                 style={[styles.textInput, styles.textArea]}
-                placeholder="Brief note about this account..."
+                placeholder={t('accounts.notePlaceholder')}
                 placeholderTextColor={Colors.textSecondary}
                 value={description}
                 onChangeText={setDescription}
@@ -155,7 +155,7 @@ export default function AddAccountScreen() {
               activeOpacity={0.85}
             >
               <Text style={styles.saveButtonText}>
-                {isSubmitting ? 'Creating...' : 'Create Account'}
+                {isSubmitting ? t('accounts.creating') : t('accounts.createButton')}
               </Text>
             </TouchableOpacity>
           </ScrollView>

@@ -2,29 +2,35 @@ import { FontFamily } from '@/constants/fonts';
 import React from 'react';
 import { View, Text, StyleSheet, TextInput, StyleProp, ViewStyle } from 'react-native';
 import { Colors } from '@/constants/theme';
+import { useFinancial } from '@/context/FinancialContext';
 
 interface AmountInputCardProps {
   label?: string;
   value: string;
   onChangeText: (val: string) => void;
   placeholder?: string;
+  currencySymbol?: string;
   containerStyle?: StyleProp<ViewStyle>;
   frameReference?: boolean;
 }
 
 export const AmountInputCard: React.FC<AmountInputCardProps> = ({
-  label = 'Add Amount',
+  label,
   value,
   onChangeText,
   placeholder = '0.00',
+  currencySymbol,
   containerStyle,
   frameReference = false,
 }) => {
+  const { currencySymbol: activeCurrencySymbol, t } = useFinancial();
+  const displaySymbol = currencySymbol ?? activeCurrencySymbol;
+  const displayLabel = label === undefined ? t('tx.addAmount') : label;
   return (
     <View style={[styles.container, containerStyle]}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
+      {displayLabel ? <Text style={styles.label}>{displayLabel}</Text> : null}
       <View style={[styles.card, frameReference && styles.frameCard]}>
-        <Text style={[styles.currencySymbol, frameReference && styles.frameCurrencySymbol]}>₹</Text>
+        <Text style={[styles.currencySymbol, frameReference && styles.frameCurrencySymbol]}>{displaySymbol}</Text>
         <TextInput
           style={[styles.input, frameReference && styles.frameInput]}
           value={value}

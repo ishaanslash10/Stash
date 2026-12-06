@@ -12,7 +12,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
 import { useFinancial } from '@/context/FinancialContext';
-import { parseCurrencyInput, toRupees } from '@/domain/money';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
 import { isValidCalendarDate } from '@/domain/dates';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,11 +20,11 @@ export default function EditTransactionScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const txId = params.id;
 
-  const { transactions, accounts, categories, updateTransaction } = useFinancial();
-  const tx = transactions.find((t) => t.id === txId);
+  const { transactions, accounts, categories, updateTransaction, currencySymbol, toBasePaise, toInputAmount, t } = useFinancial();
+  const tx = transactions.find((item) => item.id === txId);
 
   const [amountInput, setAmountInput] = useState(() =>
-    tx ? toRupees(tx.amountPaise).toString() : ''
+    tx ? toInputAmount(tx.amountPaise) : ''
   );
   const [description, setDescription] = useState(() => tx?.description || '');
   const [date, setDate] = useState(() => tx?.date || '');
@@ -38,9 +37,9 @@ export default function EditTransactionScreen() {
   if (!tx) {
     return (
       <View style={[styles.screenWrapper, { justifyContent: 'center', alignItems: 'center' }]}>
-        <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>Transaction not found.</Text>
+        <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>{t('txEdit.notFound')}</Text>
         <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
-          <Text style={{ color: Colors.accent, fontWeight: '700' }}>Go Back</Text>
+          <Text style={{ color: Colors.accent, fontWeight: '700' }}>{t('common.goBack')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -50,27 +49,33 @@ export default function EditTransactionScreen() {
   const relevantCategories = categories.filter(
     (c) => tx.type === 'EXPENSE' ? c.type !== 'INCOME' : c.type !== 'EXPENSE'
   );
+  const txTypeLabel =
+    tx.type === 'INCOME'
+      ? t('common.income')
+      : tx.type === 'TRANSFER'
+      ? t('common.transfer')
+      : t('common.expense');
 
   const handleUpdate = async () => {
-    const paise = parseCurrencyInput(amountInput);
+    const paise = toBasePaise(amountInput);
     if (paise <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid amount greater than zero.');
+      Alert.alert(t('txEdit.invalidAmountTitle'), t('txEdit.invalidAmountMsg'));
       return;
     }
     if (!description.trim()) {
-      Alert.alert('Required Field', 'Please enter a description.');
+      Alert.alert(t('txEdit.requiredField'), t('txEdit.enterDescription'));
       return;
     }
     if (!isValidCalendarDate(date)) {
-      Alert.alert('Invalid Date', 'Date must be a valid calendar date in YYYY-MM-DD format.');
+      Alert.alert(t('tx.invalidDateTitle'), t('tx.invalidDateMsg'));
       return;
     }
     if (!accountId) {
-      Alert.alert('Required Account', 'Please select an account.');
+      Alert.alert(t('txEdit.requiredAccount'), t('txEdit.selectAccount'));
       return;
     }
     if (tx.type === 'TRANSFER' && accountId === toAccountId) {
-      Alert.alert('Invalid Transfer', 'Source and Destination accounts must be different.');
+      Alert.alert(t('txEdit.invalidTransfer'), t('txEdit.sameAccount'));
       return;
     }
 
@@ -87,7 +92,7 @@ export default function EditTransactionScreen() {
       });
       router.back();
     } catch (err: any) {
-      Alert.alert('Update Failed', err.message);
+      Alert.alert(t('txEdit.updateFailed'), err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -103,8 +108,10 @@ export default function EditTransactionScreen() {
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
             </TouchableOpacity>
             <View>
-              <Text style={styles.headerTitle}>Edit Transaction</Text>
-              <Text style={styles.headerSubtitle}>{tx.type} DETAILS</Text>
+              <Text style={styles.headerTitle}>{t('txEdit.title')}</Text>
+              <Text style={styles.headerSubtitle}>
+                {t('txEdit.subtitleDetails', { type: txTypeLabel.toUpperCase() })}
+              </Text>
             </View>
             <View style={{ width: 40 }} />
           </View>
@@ -115,9 +122,9 @@ export default function EditTransactionScreen() {
           >
             {/* Amount input */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>AMOUNT (₹)</Text>
+              <Text style={styles.fieldLabel}>{t('txEdit.amountLabel', { symbol: currencySymbol })}</Text>
               <View style={styles.amountInputRow}>
-                <Text style={styles.currencyPrefix}>₹</Text>
+                <Text style={styles.currencyPrefix}>{currencySymbol}</Text>
                 <TextInput
                   style={styles.amountInput}
                   keyboardType="numeric"
@@ -129,7 +136,7 @@ export default function EditTransactionScreen() {
 
             {/* Description */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>DESCRIPTION</Text>
+              <Text style={styles.fieldLabel}>{t('txEdit.descriptionLabel')}</Text>
               <TextInput
                 style={styles.textInput}
                 value={description}
@@ -139,7 +146,7 @@ export default function EditTransactionScreen() {
 
             {/* Date */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>TRANSACTION DATE (YYYY-MM-DD)</Text>
+              <Text style={styles.fieldLabel}>{t('txEdit.dateLabel')}</Text>
               <TextInput
                 style={styles.textInput}
                 value={date}
@@ -151,10 +158,10 @@ export default function EditTransactionScreen() {
             <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>
                 {tx.type === 'INCOME'
-                  ? 'DESTINATION ACCOUNT'
+                  ? t('txEdit.destAccountLabel')
                   : tx.type === 'TRANSFER'
-                  ? 'SOURCE ACCOUNT (FROM)'
-                  : 'ACCOUNT (PAID FROM)'}
+                  ? t('txEdit.sourceAccountLabel')
+                  : t('txEdit.paidFromLabel')}
               </Text>
               <View style={styles.pillList}>
                 {activeAccounts.map((acc) => {
@@ -187,7 +194,7 @@ export default function EditTransactionScreen() {
             {/* Transfer Destination */}
             {tx.type === 'TRANSFER' && (
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>DESTINATION ACCOUNT (TO)</Text>
+                <Text style={styles.fieldLabel}>{t('txEdit.toAccountLabel')}</Text>
                 <View style={styles.pillList}>
                   {activeAccounts
                     .filter((acc) => acc.id !== accountId)
@@ -225,7 +232,7 @@ export default function EditTransactionScreen() {
             {/* Category */}
             {tx.type !== 'TRANSFER' && (
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>CATEGORY</Text>
+                <Text style={styles.fieldLabel}>{t('txEdit.categoryLabel')}</Text>
                 <View style={styles.pillList}>
                   {relevantCategories.map((cat) => {
                     const isSelected = categoryId === cat.id;
@@ -260,7 +267,7 @@ export default function EditTransactionScreen() {
 
             {/* Note */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>NOTE (OPTIONAL)</Text>
+              <Text style={styles.fieldLabel}>{t('txEdit.noteLabel')}</Text>
               <TextInput
                 style={[styles.textInput, styles.textArea]}
                 value={note}
@@ -277,7 +284,7 @@ export default function EditTransactionScreen() {
               activeOpacity={0.85}
             >
               <Text style={styles.saveButtonText}>
-                {isSubmitting ? 'Saving...' : 'Save Changes'}
+                {isSubmitting ? t('common.saving') : t('txEdit.saveChanges')}
               </Text>
             </TouchableOpacity>
           </ScrollView>

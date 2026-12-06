@@ -7,6 +7,20 @@ import {
   Transaction,
 } from '@/domain/models';
 import { getAppContainer, AppContainer } from '@/application/container';
+import {
+  getLanguageConfig,
+  LanguageCode,
+  translate,
+  TranslationKey,
+  TranslationParams,
+} from '@/constants/i18n';
+import {
+  basePaiseToInputAmount,
+  CurrencyCode,
+  formatCurrencyFromBase,
+  getCurrencyConfig,
+  parseCurrencyInputToBasePaise,
+} from '@/domain/money';
 import { FinancialDataLoader, mutateAndRefresh } from './financialDataLoader';
 
 interface FinancialContextType {
@@ -21,6 +35,15 @@ interface FinancialContextType {
   categories: Category[];
   transactions: Transaction[];
   refunds: Refund[];
+  currency: CurrencyCode;
+  currencySymbol: string;
+  formatMoney: (basePaise: number, showFraction?: boolean) => string;
+  toBasePaise: (input: string) => number;
+  toInputAmount: (basePaise: number) => string;
+  setCurrency: (code: CurrencyCode) => Promise<void>;
+  language: LanguageCode;
+  setLanguage: (lang: LanguageCode) => Promise<void>;
+  t: (key: TranslationKey, params?: TranslationParams) => string;
   refresh: () => Promise<void>;
   retry: () => Promise<void>;
 
@@ -150,6 +173,8 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const containerRef = useRef<AppContainer | null>(null);
   const [dataLoader] = useState(() => new FinancialDataLoader());
   const [loadState, setLoadState] = useState(() => dataLoader.getState());
+  const [currency, setCurrencyState] = useState<CurrencyCode>('INR');
+  const [language, setLanguageState] = useState<LanguageCode>('English');
   const [currentMonth, setCurrentMonth] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -166,13 +191,18 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setContainer(appContainer);
       }
 
-      const [dashData, accs, cats, txs, refs] = await Promise.all([
+      const [dashData, accs, cats, txs, refs, savedCurrency, savedLanguage] = await Promise.all([
         appContainer.dashboardService.getHomeDashboard(currentMonth),
         appContainer.accountService.getAccountsWithBalances(true),
         appContainer.categoryService.getCategories(),
         appContainer.transactionService.getTransactions(),
         appContainer.refundService.getAllRefunds(),
+        appContainer.settingsService.getCurrency(),
+        appContainer.settingsService.getLanguage(),
       ]);
+
+      setCurrencyState(getCurrencyConfig(savedCurrency).code);
+      setLanguageState(getLanguageConfig(savedLanguage).code);
 
       return {
         dashboard: dashData,
@@ -349,6 +379,44 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await runMutation((appContainer) => appContainer.settingsService.clearAllData());
   };
 
+  const setCurrency = useCallback(async (code: CurrencyCode) => {
+    const normalized = getCurrencyConfig(code).code;
+    const activeContainer = containerRef.current ?? container;
+    if (activeContainer) {
+      await activeContainer.settingsService.setCurrency(normalized);
+    }
+    setCurrencyState(normalized);
+  }, [container]);
+
+  const setLanguage = useCallback(async (lang: LanguageCode) => {
+    const normalized = getLanguageConfig(lang).code;
+    const activeContainer = containerRef.current ?? container;
+    if (activeContainer) {
+      await activeContainer.settingsService.setLanguage(normalized);
+    }
+    setLanguageState(normalized);
+  }, [container]);
+
+  const t = useCallback(
+    (key: TranslationKey, params?: TranslationParams) => translate(language, key, params),
+    [language],
+  );
+
+  const currencySymbol = getCurrencyConfig(currency).symbol;
+  const formatMoney = useCallback(
+    (basePaise: number, showFraction: boolean = true) =>
+      formatCurrencyFromBase(basePaise, currency, showFraction),
+    [currency]
+  );
+  const toBasePaise = useCallback(
+    (input: string) => parseCurrencyInputToBasePaise(input, currency),
+    [currency]
+  );
+  const toInputAmount = useCallback(
+    (basePaise: number) => basePaiseToInputAmount(basePaise, currency),
+    [currency]
+  );
+
   return (
     <FinancialContext.Provider
       value={{
@@ -363,6 +431,15 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         categories: loadState.categories,
         transactions: loadState.transactions,
         refunds: loadState.refunds,
+        currency,
+        currencySymbol,
+        formatMoney,
+        toBasePaise,
+        toInputAmount,
+        setCurrency,
+        language,
+        setLanguage,
+        t,
         refresh,
         retry: refresh,
         container,

@@ -1,9 +1,12 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Colors } from '@/constants/theme';
+import { Colors, getFloatingNavBottomOffset } from '@/constants/theme';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
+import { TranslationKey } from '@/constants/i18n';
+import { useFinancial } from '@/context/FinancialContext';
 
 export type NavTabId = 'Home' | 'Budgets' | 'Activity' | 'Settings';
 
@@ -16,15 +19,15 @@ interface FloatingBottomNavProps {
 
 interface NavItemConfig {
   id: NavTabId;
-  label: string;
+  labelKey: TranslationKey;
   route: string;
 }
 
 const NAV_ITEMS: NavItemConfig[] = [
-  { id: 'Home', label: 'Home', route: '/' },
-  { id: 'Budgets', label: 'Budgets', route: '/budgets' },
-  { id: 'Activity', label: 'Activity', route: '/activity' },
-  { id: 'Settings', label: 'Settings', route: '/settings' },
+  { id: 'Home', labelKey: 'nav.home', route: '/' },
+  { id: 'Budgets', labelKey: 'nav.budgets', route: '/budgets' },
+  { id: 'Activity', labelKey: 'nav.activity', route: '/activity' },
+  { id: 'Settings', labelKey: 'nav.settings', route: '/settings' },
 ];
 
 const NAV_ASSETS: Record<NavTabId, number> = {
@@ -38,15 +41,20 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
   activeTab = 'Home',
   activeLabel = true,
 }) => {
+  const { t } = useFinancial();
+  const insets = useSafeAreaInsets();
+  const bottomOffset = getFloatingNavBottomOffset(insets.bottom);
+
   const handleTabPress = (tab: NavItemConfig) => {
     if (tab.id !== activeTab) router.push(tab.route as any);
   };
 
   return (
-    <View style={styles.floatingWrapper} pointerEvents="box-none">
+    <View style={[styles.floatingWrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
       <View style={styles.navBar} accessibilityRole="tablist">
         {NAV_ITEMS.map((item) => {
           const isActive = item.id === activeTab;
+          const label = t(item.labelKey);
           return (
             <TouchableOpacity
               key={item.id}
@@ -54,7 +62,7 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
               activeOpacity={0.7}
               onPress={() => handleTabPress(item)}
               accessibilityRole="tab"
-              accessibilityLabel={item.label}
+              accessibilityLabel={label}
               accessibilityState={{ selected: isActive }}
             >
               <Image
@@ -66,12 +74,15 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
                 contentFit="contain"
               />
               <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
                 style={[
                   styles.navLabel,
                   isActive && activeLabel ? styles.activeNavLabel : styles.inactiveNavLabel,
                 ]}
               >
-                {item.label}
+                {label}
               </Text>
             </TouchableOpacity>
           );
@@ -86,7 +97,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: 14,
     alignItems: 'center',
     zIndex: 100,
   },

@@ -8,24 +8,25 @@ import {
   Switch,
   Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Colors, MaxContentWidth } from '@/constants/theme';
+import { Colors, getFloatingNavBottomOffset, MaxContentWidth } from '@/constants/theme';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { FloatingBottomNav } from '@/components/FloatingBottomNav';
 import { AmountInputCard } from '@/components/AmountInputCard';
 import { CategoryChipGroup } from '@/components/CategoryChipGroup';
 import { useFinancial } from '@/context/FinancialContext';
-import { parseCurrencyInput } from '@/domain/money';
 
 export default function EditBudgetScreen() {
+  const insets = useSafeAreaInsets();
+  const navBottom = getFloatingNavBottomOffset(insets.bottom);
   const params = useLocalSearchParams<{
     categoryId?: string;
     limit?: string;
     rollover?: string;
   }>();
 
-  const { categories, setBudget } = useFinancial();
+  const { categories, setBudget, toBasePaise, t } = useFinancial();
 
   const expenseCategories = categories.filter((c) => c.type !== 'INCOME');
 
@@ -40,12 +41,12 @@ export default function EditBudgetScreen() {
 
   const handleSaveBudget = async () => {
     if (!categoryId) {
-      Alert.alert('Category Required', 'Please select a category.');
+      Alert.alert(t('budgetEdit.categoryRequiredTitle'), t('budgetEdit.categoryRequiredMsg'));
       return;
     }
-    const paise = parseCurrencyInput(limitInput);
+    const paise = toBasePaise(limitInput);
     if (paise <= 0) {
-      Alert.alert('Invalid Limit', 'Please enter a monthly limit greater than zero.');
+      Alert.alert(t('budgetEdit.invalidLimitTitle'), t('budgetEdit.invalidLimitMsg'));
       return;
     }
 
@@ -54,7 +55,7 @@ export default function EditBudgetScreen() {
       await setBudget(categoryId, paise, rolloverEnabled);
       router.push('/budgets');
     } catch (err: any) {
-      Alert.alert('Save Failed', err.message);
+      Alert.alert(t('budgets.saveFailed'), err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -66,18 +67,18 @@ export default function EditBudgetScreen() {
         <View style={styles.centerContainer}>
           <ScrollView
             style={styles.scrollView}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(112, navBottom + 72) }]}
             showsVerticalScrollIndicator={false}
           >
             {/* Header */}
             <ScreenHeader
-              title={params.categoryId ? 'Edit Budget' : 'Add Budget'}
+              title={params.categoryId ? t('budgetEdit.editTitle') : t('tx.addBudget')}
               onBack={() => router.push('/budgets')}
             />
 
             {/* Select Category */}
             <CategoryChipGroup
-              label="Select Category"
+              label={t('budgetEdit.selectCategory')}
               categories={expenseCategories}
               selectedCategoryId={categoryId}
               onSelectCategory={setCategoryId}
@@ -85,7 +86,7 @@ export default function EditBudgetScreen() {
 
             {/* Add Budget Amount */}
             <AmountInputCard
-              label="Monthly Limit"
+              label={t('budgetEdit.monthlyLimit')}
               value={limitInput}
               onChangeText={setLimitInput}
             />
@@ -93,7 +94,7 @@ export default function EditBudgetScreen() {
             {/* Monthly Rollover Card */}
             <View style={styles.rolloverCard}>
               <View style={styles.rolloverTopRow}>
-                <Text style={styles.rolloverTitle}>Monthly Rollover</Text>
+                <Text style={styles.rolloverTitle}>{t('tx.monthlyRollover')}</Text>
                 <Switch
                   value={rolloverEnabled}
                   onValueChange={setRolloverEnabled}
@@ -102,7 +103,7 @@ export default function EditBudgetScreen() {
                 />
               </View>
               <Text style={styles.rolloverDescription}>
-                Automatically carry forward remaining savings or budget deficit into subsequent months.
+                {t('tx.monthlyRolloverDesc')}
               </Text>
             </View>
 
@@ -114,7 +115,7 @@ export default function EditBudgetScreen() {
               disabled={isSubmitting}
             >
               <Text style={styles.ctaText}>
-                {isSubmitting ? 'Saving...' : 'Save Budget'}
+                {isSubmitting ? t('common.saving') : t('budgetEdit.saveButton')}
               </Text>
             </TouchableOpacity>
           </ScrollView>

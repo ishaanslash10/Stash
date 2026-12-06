@@ -73,5 +73,10 @@ export const Typography = {
   },
 };
 
-export const MaxContentWidth = 393; // Matches Figma 393px width
+export const MaxContentWidth = 560; // Allows full-width phones while bounding tablets/web
+
+/** Returns the bottom offset for the floating navigation pill above system bars. */
+export function getFloatingNavBottomOffset(bottomInset: number): number {
+  return Math.max(bottomInset, 12) + 12;
+}
 

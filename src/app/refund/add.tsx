@@ -12,7 +12,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
 import { useFinancial } from '@/context/FinancialContext';
-import { formatCurrency, parseCurrencyInput, toRupees } from '@/domain/money';
 import { calculateMaxRefundAllowed } from '@/domain/calculations';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
 import { isValidCalendarDate } from '@/domain/dates';
@@ -22,16 +21,16 @@ export default function AddRefundScreen() {
   const params = useLocalSearchParams<{ expenseId?: string }>();
   const expenseId = params.expenseId;
 
-  const { transactions, refunds, accounts, createRefund } = useFinancial();
+  const { transactions, refunds, accounts, createRefund, currencySymbol, formatMoney, toBasePaise, toInputAmount, t } = useFinancial();
 
-  const expense = transactions.find((t) => t.id === expenseId);
+  const expense = transactions.find((item) => item.id === expenseId);
   const existingRefunds = refunds.filter((r) => r.originalExpenseId === expenseId);
   const maxRefundAllowedPaise = expense
     ? calculateMaxRefundAllowed(expense.amountPaise, existingRefunds)
     : 0;
 
   const [amountInput, setAmountInput] = useState(() =>
-    maxRefundAllowedPaise > 0 ? toRupees(maxRefundAllowedPaise).toString() : ''
+    maxRefundAllowedPaise > 0 ? toInputAmount(maxRefundAllowedPaise) : ''
   );
   const [destinationAccountId, setDestinationAccountId] = useState(() => {
     const selectable = getSelectableAccounts(accounts);
@@ -46,9 +45,9 @@ export default function AddRefundScreen() {
   if (!expense) {
     return (
       <View style={[styles.screenWrapper, { justifyContent: 'center', alignItems: 'center' }]}>
-        <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>Expense transaction not found.</Text>
+        <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>{t('refund.notFound')}</Text>
         <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
-          <Text style={{ color: Colors.accent, fontWeight: '700' }}>Go Back</Text>
+          <Text style={{ color: Colors.accent, fontWeight: '700' }}>{t('common.goBack')}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -58,23 +57,26 @@ export default function AddRefundScreen() {
 
   const handleSubmit = async () => {
     if (!isValidCalendarDate(date)) {
-      Alert.alert('Invalid Date', 'Date must be a valid calendar date in YYYY-MM-DD format.');
+      Alert.alert(t('tx.invalidDateTitle'), t('tx.invalidDateMsg'));
       return;
     }
-    const paise = parseCurrencyInput(amountInput);
+    const paise =
+      maxRefundAllowedPaise > 0 && amountInput.trim() === toInputAmount(maxRefundAllowedPaise)
+        ? maxRefundAllowedPaise
+        : toBasePaise(amountInput);
     if (paise <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid refund amount.');
+      Alert.alert(t('txEdit.invalidAmountTitle'), t('refund.invalidAmountMsg'));
       return;
     }
     if (paise > maxRefundAllowedPaise) {
       Alert.alert(
-        'Limit Exceeded',
-        `Maximum refundable amount is ${formatCurrency(maxRefundAllowedPaise)}.`
+        t('refund.limitExceeded'),
+        t('refund.maxRefundMsg', { amount: formatMoney(maxRefundAllowedPaise) })
       );
       return;
     }
     if (!destinationAccountId) {
-      Alert.alert('Account Required', 'Please select a destination account for the refund.');
+      Alert.alert(t('refund.accountRequired'), t('refund.selectDestAccount'));
       return;
     }
 
@@ -89,7 +91,7 @@ export default function AddRefundScreen() {
       });
       router.back();
     } catch (err: any) {
-      Alert.alert('Refund Failed', err.message);
+      Alert.alert(t('refund.failed'), err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -105,8 +107,8 @@ export default function AddRefundScreen() {
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
             </TouchableOpacity>
             <View>
-              <Text style={styles.headerTitle}>Record Refund</Text>
-              <Text style={styles.headerSubtitle}>CREDIT EXPENSE RETURN</Text>
+              <Text style={styles.headerTitle}>{t('refund.title')}</Text>
+              <Text style={styles.headerSubtitle}>{t('refund.subtitle')}</Text>
             </View>
             <View style={{ width: 40 }} />
           </View>
@@ -117,25 +119,25 @@ export default function AddRefundScreen() {
           >
             {/* Original Expense Summary Banner */}
             <View style={styles.expenseSummaryCard}>
-              <Text style={styles.summaryLabel}>ORIGINAL EXPENSE</Text>
+              <Text style={styles.summaryLabel}>{t('refund.originalExpense')}</Text>
               <Text style={styles.expenseTitle}>{expense.description}</Text>
               <Text style={styles.expenseMeta}>
-                {expense.date} • Total: {formatCurrency(expense.amountPaise)}
+                {t('refund.totalMeta', { date: expense.date, amount: formatMoney(expense.amountPaise) })}
               </Text>
               <View style={styles.divider} />
               <View style={styles.summaryRow}>
-                <Text style={styles.summarySubLabel}>Maximum Refundable:</Text>
+                <Text style={styles.summarySubLabel}>{t('refund.maxRefundable')}</Text>
                 <Text style={styles.maxRefundValue}>
-                  {formatCurrency(maxRefundAllowedPaise)}
+                  {formatMoney(maxRefundAllowedPaise)}
                 </Text>
               </View>
             </View>
 
             {/* Refund Amount */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>REFUND AMOUNT (₹)</Text>
+              <Text style={styles.fieldLabel}>{t('refund.amountLabel', { symbol: currencySymbol })}</Text>
               <View style={styles.amountInputRow}>
-                <Text style={styles.currencyPrefix}>₹</Text>
+                <Text style={styles.currencyPrefix}>{currencySymbol}</Text>
                 <TextInput
                   style={styles.amountInput}
                   keyboardType="numeric"
@@ -148,7 +150,7 @@ export default function AddRefundScreen() {
 
             {/* Destination Account */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>DEPOSIT REFUND INTO ACCOUNT</Text>
+              <Text style={styles.fieldLabel}>{t('refund.depositAccount')}</Text>
               <View style={styles.pillList}>
                 {activeAccounts.map((acc) => {
                   const isSelected = destinationAccountId === acc.id;
@@ -179,7 +181,7 @@ export default function AddRefundScreen() {
 
             {/* Date */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>REFUND DATE (YYYY-MM-DD)</Text>
+              <Text style={styles.fieldLabel}>{t('refund.dateLabel')}</Text>
               <TextInput
                 style={styles.textInput}
                 value={date}
@@ -189,10 +191,10 @@ export default function AddRefundScreen() {
 
             {/* Note */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>NOTE / REASON (OPTIONAL)</Text>
+              <Text style={styles.fieldLabel}>{t('refund.noteLabel')}</Text>
               <TextInput
                 style={[styles.textInput, styles.textArea]}
-                placeholder="e.g. Returned item, order cancelled"
+                placeholder={t('refund.notePlaceholder')}
                 placeholderTextColor={Colors.textSecondary}
                 value={note}
                 onChangeText={setNote}
@@ -208,7 +210,7 @@ export default function AddRefundScreen() {
               activeOpacity={0.85}
             >
               <Text style={styles.saveButtonText}>
-                {isSubmitting ? 'Recording...' : 'Record Refund'}
+                {isSubmitting ? t('refund.recording') : t('refund.submit')}
               </Text>
             </TouchableOpacity>
           </ScrollView>
