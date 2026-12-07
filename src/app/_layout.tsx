@@ -8,6 +8,7 @@ import { FontFaces } from '@/constants/fonts';
 import { FinancialProvider } from '@/context/FinancialContext';
 import { FinancialRefreshBanner } from '@/components/FinancialRefreshBanner';
 import { QuickCategorizeModal } from '@/components/QuickCategorizeModal';
+import { ShareIntentHandler } from '@/components/ShareIntentHandler';
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts(FontFaces);
@@ -20,6 +21,7 @@ export default function RootLayout() {
         <StatusBar style="light" />
         <FinancialRefreshBanner />
         <QuickCategorizeModal />
+        <ShareIntentHandler />
         <Stack
           screenOptions={{
             headerShown: false,

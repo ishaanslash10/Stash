@@ -9,6 +9,8 @@ import { SettingsRepository } from '@/data/repositories/settingsRepository';
 import { TransactionRepository } from '@/data/repositories/transactionRepository';
 import {
   acknowledgeStagedNotifications,
+  clearPendingShareIntent,
+  consumePendingShareIntent,
   flushStagedNotifications,
   formatDiagnosticTextSnippet,
   getCaptureDiagnostics,
@@ -19,6 +21,7 @@ import {
   peekStagedNotifications,
   StagedNativeNotification,
   subscribeToCapturedNotifications,
+  subscribeToShareIntents,
   syncNativeCaptureConfig,
 } from '../nativeNotificationBridge';
 import { PendingTransactionService } from '../pendingTransactionService';
@@ -147,9 +150,13 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
       serviceConnected: false,
       recentNotifications: [],
     });
+    expect(await consumePendingShareIntent()).toBeNull();
+    await expect(clearPendingShareIntent('share-1')).resolves.toBeUndefined();
 
     const unsubscribe = subscribeToCapturedNotifications(() => undefined);
+    const unsubShare = subscribeToShareIntents(() => undefined);
     expect(() => unsubscribe()).not.toThrow();
+    expect(() => unsubShare()).not.toThrow();
   });
 
   it('forwards calls and event subscriptions cleanly when Android native module is present', async () => {
@@ -168,11 +175,20 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
             timestampMs: 1765134000000,
             sourcePackage: 'com.oneplus.mms',
             title: 'HDFCBK',
-            textSnippet: 'Rs. 450 debited from A/c **1234',
+            textSnippet: '[Redacted]',
             decision: 'ignored_package_not_allowed',
           },
         ],
       })),
+      consumePendingShareIntent: jest.fn(async () => ({
+        intentId: 'share-123',
+        text: 'Paid ₹250.00 to Swiggy',
+        subject: 'Google Pay',
+        mimeType: 'text/plain',
+        imageUri: null,
+        sourceLabel: 'com.google.android.apps.nbu.paisa.user',
+      })),
+      clearPendingShareIntent: jest.fn(async () => undefined),
       addListener,
     };
     mockState.nativeModule = moduleStub;
@@ -187,11 +203,27 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
           timestampMs: 1765134000000,
           sourcePackage: 'com.oneplus.mms',
           title: 'HDFCBK',
-          textSnippet: 'Rs. 450 debited from A/c **1234',
+          textSnippet: '[Redacted]',
           decision: 'ignored_package_not_allowed',
         },
       ],
     });
+    expect(await consumePendingShareIntent()).toEqual({
+      intentId: 'share-123',
+      text: 'Paid ₹250.00 to Swiggy',
+      subject: 'Google Pay',
+      mimeType: 'text/plain',
+      imageUri: null,
+      sourceLabel: 'com.google.android.apps.nbu.paisa.user',
+    });
+    await clearPendingShareIntent('share-123');
+    expect(moduleStub.clearPendingShareIntent).toHaveBeenCalledWith('share-123');
+
+    const shareCb = jest.fn();
+    const unsubShare = subscribeToShareIntents(shareCb);
+    expect(addListener).toHaveBeenCalledWith('onShareIntentReceived', shareCb);
+    unsubShare();
+    expect(remove).toHaveBeenCalledTimes(1);
 
     await syncNativeCaptureConfig(false, ['com.phonepe.app']);
     expect(moduleStub.syncCaptureConfig).toHaveBeenCalledWith(false, ['com.phonepe.app']);
@@ -200,7 +232,7 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
     const unsub = subscribeToCapturedNotifications(cb);
     expect(addListener).toHaveBeenCalledWith('onNotificationCaptured', cb);
     unsub();
-    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(2);
   });
 
   it('flushes staged notifications non-destructively and acknowledges only after SQLite ingestion', async () => {
@@ -385,13 +417,16 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
 });
 
 describe('SettingsService auto-capture configuration persistence', () => {
-  it('defaults to enabled with full UPI + SMS allowlist and persists normalized updates', async () => {
+  it('defaults to disabled (opt-in) with full UPI + SMS allowlist and persists normalized updates', async () => {
     const f = createSqliteFixture();
     try {
-      expect(await f.settingsService.getAutoCaptureEnabled()).toBe(true);
+      expect(await f.settingsService.getAutoCaptureEnabled()).toBe(false);
       expect(await f.settingsService.getAllowedCapturePackages()).toEqual([
         ...DEFAULT_ALLOWED_CAPTURE_PACKAGES,
       ]);
+
+      await f.settingsService.setAutoCaptureEnabled(true);
+      expect(await f.settingsService.getAutoCaptureEnabled()).toBe(true);
 
       await f.settingsService.setAutoCaptureEnabled(false);
       expect(await f.settingsService.getAutoCaptureEnabled()).toBe(false);
@@ -432,6 +467,16 @@ describe('withStashNotificationListener config plugin', () => {
           application: [
             {
               $: {},
+              activity: [
+                {
+                  $: { 'android:name': '.MainActivity' },
+                  'intent-filter': [
+                    {
+                      action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }],
+                    },
+                  ],
+                },
+              ],
             },
           ],
         },
@@ -444,6 +489,7 @@ describe('withStashNotificationListener config plugin', () => {
 
     const permissions = twice.modResults.manifest['uses-permission'];
     const services = twice.modResults.manifest.application[0].service;
+    const activityFilters = twice.modResults.manifest.application[0].activity[0]['intent-filter'];
 
     expect(permissions).toHaveLength(1);
     expect(permissions[0].$['android:name']).toBe(
@@ -456,5 +502,79 @@ describe('withStashNotificationListener config plugin', () => {
     expect(services[0]['intent-filter'][0].action[0].$['android:name']).toBe(
       'android.service.notification.NotificationListenerService'
     );
+
+    expect(activityFilters).toHaveLength(2);
+    const sendFilter = activityFilters.find(
+      (f: any) => f.action?.[0]?.$?.['android:name'] === 'android.intent.action.SEND'
+    );
+    expect(sendFilter).toBeDefined();
+    expect(sendFilter.category[0].$['android:name']).toBe('android.intent.category.DEFAULT');
+    expect(sendFilter.data.map((d: any) => d.$['android:mimeType'])).toEqual([
+      'text/plain',
+      'image/*',
+    ]);
+  });
+
+  it('strips BIND_NOTIFICATION_LISTENER_SERVICE and listener service when STASH_DISABLE_NOTIFICATION_LISTENER=1 while preserving Share-Sheet', () => {
+    const prevFlag = process.env.STASH_DISABLE_NOTIFICATION_LISTENER;
+    process.env.STASH_DISABLE_NOTIFICATION_LISTENER = '1';
+
+    try {
+      let withPlugin: (cfg: any) => any;
+      jest.isolateModules(() => {
+        jest.doMock('expo/config-plugins', () => ({
+          withAndroidManifest: (cfg: any, fn: (c: any) => any) => fn(cfg),
+        }));
+        withPlugin = require('../../../plugins/withStashNotificationListener');
+      });
+
+      const mockConfig: any = {
+        name: 'Stash',
+        slug: 'Stash',
+        modResults: {
+          manifest: {
+            $: {},
+            application: [
+              {
+                $: {},
+                activity: [
+                  {
+                    $: { 'android:name': '.MainActivity' },
+                    'intent-filter': [],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      };
+
+      const result = withPlugin!(mockConfig);
+      expect(result.modResults.manifest.$['xmlns:tools']).toBe('http://schemas.android.com/tools');
+
+      const permissions = result.modResults.manifest['uses-permission'];
+      expect(permissions).toHaveLength(1);
+      expect(permissions[0].$).toEqual({
+        'android:name': 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',
+        'tools:node': 'remove',
+      });
+
+      const services = result.modResults.manifest.application[0].service;
+      expect(services).toHaveLength(1);
+      expect(services[0].$).toEqual({
+        'android:name': 'expo.modules.stashnotification.StashNotificationListenerService',
+        'tools:node': 'remove',
+      });
+
+      const activityFilters = result.modResults.manifest.application[0].activity[0]['intent-filter'];
+      expect(activityFilters).toHaveLength(1);
+      expect(activityFilters[0].action[0].$['android:name']).toBe('android.intent.action.SEND');
+    } finally {
+      if (prevFlag === undefined) {
+        delete process.env.STASH_DISABLE_NOTIFICATION_LISTENER;
+      } else {
+        process.env.STASH_DISABLE_NOTIFICATION_LISTENER = prevFlag;
+      }
+    }
   });
 });

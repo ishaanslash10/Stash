@@ -10,8 +10,9 @@ import {
   mergeCaptureDiagnostics,
   NativeCaptureDecision,
 } from '@/application/nativeNotificationBridge';
-import { getFloatingNavBottomOffset, MaxContentWidth } from '@/constants/theme';
+import { BorderRadius, Colors, getFloatingNavBottomOffset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { enableAndroidLayoutAnimation, triggerEaseInOutLayout } from '@/utils/animations';
+import { AutoCaptureSetupModal } from '@/components/AutoCaptureSetupModal';
 import { ScalePressable } from '@/components/ScalePressable';
 import { isTablerIconName, TablerIcon, TablerIconName } from '@/components/TablerIcon';
 import { useFinancial } from '@/context/FinancialContext';
@@ -419,6 +420,7 @@ export function SettingsScreen() {
     allowedCapturePackages,
     captureDiagnostics,
     recentJsIngestOutcomes,
+    refreshNotificationPermission,
     refreshCaptureDiagnostics,
     openNotificationSettings,
     setAutoCaptureEnabled,
@@ -430,6 +432,8 @@ export function SettingsScreen() {
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
   const [simBusy, setSimBusy] = useState(false);
   const [diagRefreshing, setDiagRefreshing] = useState(false);
+  const [setupModalOpen, setSetupModalOpen] = useState(false);
+  const hasOpenedSetupModalRef = useRef(false);
 
   useEffect(() => {
     if (nativeCaptureSupported) {
@@ -491,14 +495,26 @@ export function SettingsScreen() {
     }
   };
 
-  const diagnosticRows = mergeCaptureDiagnostics(
-    captureDiagnostics.recentNotifications,
-    recentJsIngestOutcomes
-  );
+  const diagnosticRows = __DEV__
+    ? mergeCaptureDiagnostics(
+        captureDiagnostics.recentNotifications,
+        recentJsIngestOutcomes
+      )
+    : [];
 
   const handleToggleAutoCapture = async () => {
+    const nextEnabled = !autoCaptureEnabled;
     try {
-      await setAutoCaptureEnabled(!autoCaptureEnabled);
+      await setAutoCaptureEnabled(nextEnabled);
+      if (nextEnabled) {
+        const granted = await refreshNotificationPermission().catch(
+          () => notificationPermissionGranted
+        );
+        if (!granted || !hasOpenedSetupModalRef.current) {
+          hasOpenedSetupModalRef.current = true;
+          setSetupModalOpen(true);
+        }
+      }
     } catch (err: any) {
       Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
     }
@@ -584,14 +600,27 @@ export function SettingsScreen() {
           </View>
         ) : (
           <>
-            <ScalePressable
-              onPress={() => void openNotificationSettings()}
-              style={s.captureAccessBtn}
-            >
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.captureAccessBtnText}>
-                {t('capture.openSettingsButton')}
-              </Text>
-            </ScalePressable>
+            <View style={s.captureActionRow}>
+              <ScalePressable
+                onPress={() => void openNotificationSettings()}
+                style={[s.captureAccessBtn, { flex: 1.35 }]}
+              >
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.captureAccessBtnText}>
+                  {t('capture.openSettingsButton')}
+                </Text>
+              </ScalePressable>
+              <ScalePressable
+                onPress={() => {
+                  hasOpenedSetupModalRef.current = true;
+                  setSetupModalOpen(true);
+                }}
+                style={s.captureGuideBtn}
+              >
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.captureGuideBtnText}>
+                  {t('capture.setupGuideButton')}
+                </Text>
+              </ScalePressable>
+            </View>
 
             <TouchableOpacity
               onPress={() => void handleToggleAutoCapture()}
@@ -652,12 +681,12 @@ export function SettingsScreen() {
                 value={customPackageInput}
                 onChangeText={setCustomPackageInput}
                 placeholder={t('capture.customPkgPlaceholder')}
-                placeholderTextColor={muted}
+                placeholderTextColor={Colors.textSecondary}
                 autoCapitalize="none"
                 autoCorrect={false}
                 style={s.captureCustomInput}
               />
-              <TouchableOpacity
+              <ScalePressable
                 disabled={!customPackageInput.trim()}
                 onPress={() => void handleAddCustomPackage()}
                 style={[s.captureAddBtn, !customPackageInput.trim() && s.simButtonDisabled]}
@@ -665,20 +694,20 @@ export function SettingsScreen() {
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.captureAddBtnText}>
                   {t('capture.addPkgButton')}
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
 
             {/* Capture Diagnostics */}
             <View style={s.diagContainer}>
               <View style={s.diagHeaderRow}>
                 <Text style={s.diagTitle}>{t('capture.diagnosticsTitle')}</Text>
-                <TouchableOpacity
+                <ScalePressable
                   disabled={diagRefreshing}
                   onPress={() => void handleRefreshDiagnostics()}
                   style={[s.diagRefreshBtn, diagRefreshing && s.simButtonDisabled]}
                 >
                   <Text style={s.diagRefreshText}>{t('capture.diagnosticsRefresh')}</Text>
-                </TouchableOpacity>
+                </ScalePressable>
               </View>
 
               <View
@@ -687,6 +716,12 @@ export function SettingsScreen() {
                   captureDiagnostics.serviceConnected ? s.diagServiceBoxOn : s.diagServiceBoxOff,
                 ]}
               >
+                <View
+                  style={[
+                    s.diagStatusDot,
+                    captureDiagnostics.serviceConnected ? s.diagStatusDotOn : s.diagStatusDotOff,
+                  ]}
+                />
                 <Text style={s.diagServiceLabel}>{t('capture.serviceBoundLabel')}</Text>
                 <Text
                   style={[
@@ -702,92 +737,94 @@ export function SettingsScreen() {
                 </Text>
               </View>
 
-              {diagnosticRows.length === 0 ? (
-                <Text style={s.diagEmpty}>{t('capture.diagnosticsEmpty')}</Text>
-              ) : (
-                <View style={s.diagList}>
-                  {diagnosticRows.map((row) => {
-                    const displaySnippet =
-                      row.title && row.textSnippet && !row.textSnippet.startsWith(row.title)
-                        ? `${row.title}: ${row.textSnippet}`
-                        : row.textSnippet || row.title || '';
-                    const showAllowBtn =
-                      row.nativeDecision === 'ignored_package_not_allowed' &&
-                      Boolean(row.sourcePackage);
-                    const alreadyAllowed =
-                      showAllowBtn && allowedCapturePackages.includes(row.sourcePackage);
+              {__DEV__ ? (
+                diagnosticRows.length === 0 ? (
+                  <Text style={s.diagEmpty}>{t('capture.diagnosticsEmpty')}</Text>
+                ) : (
+                  <View style={s.diagList}>
+                    {diagnosticRows.map((row) => {
+                      const displaySnippet =
+                        row.title && row.textSnippet && !row.textSnippet.startsWith(row.title)
+                          ? `${row.title}: ${row.textSnippet}`
+                          : row.textSnippet || row.title || '';
+                      const showAllowBtn =
+                        row.nativeDecision === 'ignored_package_not_allowed' &&
+                        Boolean(row.sourcePackage);
+                      const alreadyAllowed =
+                        showAllowBtn && allowedCapturePackages.includes(row.sourcePackage);
 
-                    return (
-                      <View key={row.id} style={s.diagRow}>
-                        <View style={s.diagRowTop}>
-                          <Text
-                            numberOfLines={1}
-                            ellipsizeMode="middle"
-                            style={s.diagPkg}
-                          >
-                            {row.sourcePackage || 'unknown'}
-                          </Text>
-                          <Text style={s.diagTime}>{formatDiagnosticTime(row.timestampMs)}</Text>
-                        </View>
-
-                        {displaySnippet ? (
-                          <Text numberOfLines={2} style={s.diagSnippet}>
-                            {displaySnippet}
-                          </Text>
-                        ) : null}
-
-                        <View style={s.diagMetaRow}>
-                          <View style={s.diagBadges}>
-                            {row.nativeDecision ? (
-                              <View style={[s.diagPill, getNativeDecisionPillStyle(row.nativeDecision)]}>
-                                <Text
-                                  style={[
-                                    s.diagPillText,
-                                    getNativeDecisionTextStyle(row.nativeDecision),
-                                  ]}
-                                >
-                                  {t('capture.kotlinDecisionLabel', { decision: row.nativeDecision })}
-                                </Text>
-                              </View>
-                            ) : null}
-
-                            {row.jsOutcome ? (
-                              <View style={[s.diagPill, getJsOutcomePillStyle(row.jsOutcome)]}>
-                                <Text style={[s.diagPillText, getJsOutcomeTextStyle(row.jsOutcome)]}>
-                                  {t('capture.jsOutcomeLabel', { outcome: row.jsOutcome })}
-                                </Text>
-                              </View>
-                            ) : row.nativeDecision === 'staged' ? (
-                              <View style={s.diagPillMuted}>
-                                <Text style={s.diagPillTextMuted}>
-                                  {t('capture.jsOutcomeLabel', {
-                                    outcome: t('capture.jsPendingFlush'),
-                                  })}
-                                </Text>
-                              </View>
-                            ) : null}
+                      return (
+                        <View key={row.id} style={s.diagRow}>
+                          <View style={s.diagRowTop}>
+                            <Text
+                              numberOfLines={1}
+                              ellipsizeMode="middle"
+                              style={s.diagPkg}
+                            >
+                              {row.sourcePackage || 'unknown'}
+                            </Text>
+                            <Text style={s.diagTime}>{formatDiagnosticTime(row.timestampMs)}</Text>
                           </View>
 
-                          {showAllowBtn ? (
-                            alreadyAllowed ? (
-                              <View style={s.diagAllowedPill}>
-                                <Text style={s.diagAllowedPillText}>{t('capture.allowedAppDone')}</Text>
-                              </View>
-                            ) : (
-                              <TouchableOpacity
-                                onPress={() => void handleAllowAppFromDiagnostic(row.sourcePackage)}
-                                style={s.diagAllowBtn}
-                              >
-                                <Text style={s.diagAllowBtnText}>{t('capture.allowAppButton')}</Text>
-                              </TouchableOpacity>
-                            )
+                          {displaySnippet ? (
+                            <Text numberOfLines={2} style={s.diagSnippet}>
+                              {displaySnippet}
+                            </Text>
                           ) : null}
+
+                          <View style={s.diagMetaRow}>
+                            <View style={s.diagBadges}>
+                              {row.nativeDecision ? (
+                                <View style={[s.diagPill, getNativeDecisionPillStyle(row.nativeDecision)]}>
+                                  <Text
+                                    style={[
+                                      s.diagPillText,
+                                      getNativeDecisionTextStyle(row.nativeDecision),
+                                    ]}
+                                  >
+                                    {t('capture.kotlinDecisionLabel', { decision: row.nativeDecision })}
+                                  </Text>
+                                </View>
+                              ) : null}
+
+                              {row.jsOutcome ? (
+                                <View style={[s.diagPill, getJsOutcomePillStyle(row.jsOutcome)]}>
+                                  <Text style={[s.diagPillText, getJsOutcomeTextStyle(row.jsOutcome)]}>
+                                    {t('capture.jsOutcomeLabel', { outcome: row.jsOutcome })}
+                                  </Text>
+                                </View>
+                              ) : row.nativeDecision === 'staged' ? (
+                                <View style={s.diagPillMuted}>
+                                  <Text style={s.diagPillTextMuted}>
+                                    {t('capture.jsOutcomeLabel', {
+                                      outcome: t('capture.jsPendingFlush'),
+                                    })}
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+
+                            {showAllowBtn ? (
+                              alreadyAllowed ? (
+                                <View style={s.diagAllowedPill}>
+                                  <Text style={s.diagAllowedPillText}>{t('capture.allowedAppDone')}</Text>
+                                </View>
+                              ) : (
+                                <ScalePressable
+                                  onPress={() => void handleAllowAppFromDiagnostic(row.sourcePackage)}
+                                  style={s.diagAllowBtn}
+                                >
+                                  <Text style={s.diagAllowBtnText}>{t('capture.allowAppButton')}</Text>
+                                </ScalePressable>
+                              )
+                            ) : null}
+                          </View>
                         </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
+                      );
+                    })}
+                  </View>
+                )
+              ) : null}
             </View>
           </>
         )}
@@ -802,17 +839,17 @@ export function SettingsScreen() {
               <Text style={s.simSub}>{t('sim.sectionSubtitle')}</Text>
             </View>
             {pendingTransactions.length > 0 && (
-              <TouchableOpacity onPress={() => openQuickCategorize()} style={s.simPendingPill}>
+              <ScalePressable onPress={() => openQuickCategorize()} style={s.simPendingPill}>
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.simPendingPillText}>
                   {t('pending.badgeLabel', { count: pendingTransactions.length })}
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
             )}
           </View>
 
           <View style={s.simPresetGrid}>
             {SIMULATOR_PRESETS.map((preset) => (
-              <TouchableOpacity
+              <ScalePressable
                 key={preset.id}
                 disabled={simBusy}
                 onPress={() => void runSimulatedAlert(preset.payload)}
@@ -821,7 +858,7 @@ export function SettingsScreen() {
                 <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={s.simPresetText}>
                   {t(preset.labelKey)}
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
             ))}
           </View>
 
@@ -829,7 +866,7 @@ export function SettingsScreen() {
             value={customAlertText}
             onChangeText={setCustomAlertText}
             placeholder={t('sim.customPlaceholder')}
-            placeholderTextColor={muted}
+            placeholderTextColor={Colors.textSecondary}
             multiline
             style={s.simInput}
           />
@@ -883,6 +920,11 @@ export function SettingsScreen() {
           <Text style={[s.dataActionText, { color: '#ff7474' }]}>{t('settings.clearAll')}</Text>
         </TouchableOpacity>
       </View>
+
+      <AutoCaptureSetupModal
+        visible={setupModalOpen}
+        onClose={() => setSetupModalOpen(false)}
+      />
     </Page>
   );
 }
@@ -1031,9 +1073,9 @@ const s=StyleSheet.create({
   toggleRow:{marginTop:35,flexDirection:'row',gap:20},typeToggle:{flex:1,height:48,paddingHorizontal:10,borderRadius:24,backgroundColor:card,alignItems:'center',justifyContent:'center'},typeToggleOn:{backgroundColor:lime},typeToggleText:{fontSize:28,fontFamily:FontFamily.extraBold,textTransform:'capitalize',color:lime},fieldLabel:{fontSize:15,fontFamily:FontFamily.bold,color:muted},amountField:{marginTop:2,height:74,borderRadius:12,backgroundColor:card,paddingHorizontal:24,flexDirection:'row',alignItems:'center',gap:20},rupee:{fontSize:48,fontFamily:FontFamily.extraBold,color:lime},amountInput:{flex:1,minWidth:0,padding:0,fontSize:48,fontFamily:FontFamily.extraBold,color:'#fff'},textField:{marginTop:6,height:50,borderRadius:12,backgroundColor:card,paddingHorizontal:14,color:'#fff',fontFamily:FontFamily.semiBold,fontSize:15},selectLabel:{marginBottom:2,fontSize:15,fontFamily:FontFamily.bold,color:muted},compactAccounts:{flexDirection:'row',gap:10},compactAccount:{flex:1,height:50,borderRadius:12,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:8},categoryWrap:{flexDirection:'row',flexWrap:'wrap',columnGap:12,rowGap:15},categoryButton:{height:40,borderRadius:13,paddingHorizontal:12,flexDirection:'row',alignItems:'center',gap:9,backgroundColor:card},categorySelected:{backgroundColor:lime},categoryText:{fontSize:15,fontFamily:FontFamily.bold,color:lime},noteBox:{minHeight:93,borderRadius:12,backgroundColor:card,padding:10},noteLabel:{fontSize:15,fontFamily:FontFamily.bold,color:lime},noteInput:{marginTop:8,minHeight:47,color:'#fff',textAlignVertical:'top'},rollCard:{marginTop:35,minHeight:99,borderRadius:24,backgroundColor:card,padding:15,flexDirection:'row',alignItems:'flex-start',gap:10},rollTitle:{fontSize:20,fontFamily:FontFamily.bold,color:lime},rollDesc:{marginTop:2,fontSize:12,fontFamily:FontFamily.bold,color:muted},switch:{marginTop:8,width:48,height:26,borderRadius:14,borderWidth:3,borderColor:lime,padding:3,justifyContent:'center'},switchDot:{width:14,height:14,borderRadius:7,backgroundColor:lime},submit:{alignSelf:'center',marginTop:45,minHeight:48,paddingHorizontal:22,borderRadius:24,backgroundColor:lime,alignItems:'center',justifyContent:'center'},submitWide:{alignSelf:'stretch'},submitText:{fontSize:24,fontFamily:FontFamily.extraBold,color:card},
  settingsRow:{minHeight:82,flexDirection:'row',alignItems:'center',gap:14},settingsDivider:{borderBottomWidth:2,borderBottomColor:divider},settingsIcon:{width:50,height:50,borderRadius:14,backgroundColor:card,alignItems:'center',justifyContent:'center'},settingsTitle:{fontSize:16,fontFamily:FontFamily.bold,color:'#fff'},settingsSub:{marginTop:5,fontSize:10,fontFamily:FontFamily.medium,color:'#fff'},dataAction:{minHeight:56,borderRadius:14,paddingHorizontal:16,backgroundColor:card,flexDirection:'row',alignItems:'center',gap:12},dataActionText:{fontSize:16,fontFamily:FontFamily.bold,color:'#fff'},accountChoices:{marginTop:52,gap:50},accountChoiceOn:{height:112,borderRadius:15,paddingHorizontal:30,flexDirection:'row',alignItems:'center',gap:18,backgroundColor:lime},accountChoiceOff:{height:112,borderRadius:15,paddingHorizontal:30,flexDirection:'row',alignItems:'center',gap:18,backgroundColor:card},choiceOnText:{fontSize:32,fontFamily:FontFamily.bold,color:card},choiceOffText:{fontSize:32,fontFamily:FontFamily.bold,color:muted},addAccount:{height:112,borderRadius:15,backgroundColor:card,alignItems:'center',justifyContent:'center'},addAccountCircle:{width:54,height:54,borderWidth:3,borderColor:lime,borderRadius:27,alignItems:'center',justifyContent:'center'},languagePrompt:{marginTop:42,marginHorizontal:9,fontSize:15,fontFamily:FontFamily.bold,color:muted},languageChoices:{marginTop:45,gap:49},languageButton:{height:112,borderRadius:15,alignItems:'center',justifyContent:'center'},languageOn:{backgroundColor:lime},languageOff:{backgroundColor:card},languageText:{fontSize:32,fontFamily:FontFamily.bold},
  currencyChoices:{marginTop:32,gap:18},currencyChoiceOn:{minHeight:96,borderRadius:15,paddingHorizontal:22,paddingVertical:18,flexDirection:'row',alignItems:'center',gap:16,backgroundColor:lime},currencyChoiceOff:{minHeight:96,borderRadius:15,paddingHorizontal:22,paddingVertical:18,flexDirection:'row',alignItems:'center',gap:16,backgroundColor:card},currencyBadge:{width:52,height:52,borderRadius:14,backgroundColor:'transparent',alignItems:'center',justifyContent:'center'},currencyBadgeText:{fontSize:24,fontFamily:FontFamily.extraBold},currencyBadgeTextOn:{color:card},currencyBadgeTextOff:{color:lime},currencyTitleOn:{fontSize:18,fontFamily:FontFamily.bold,color:card},currencyTitleOff:{fontSize:18,fontFamily:FontFamily.bold,color:'#fff'},currencyPreviewOn:{marginTop:4,fontSize:13,fontFamily:FontFamily.semiBold,color:card},currencyPreviewOff:{marginTop:4,fontSize:13,fontFamily:FontFamily.medium,color:muted},
- simCard:{marginTop:22,borderRadius:18,backgroundColor:card,padding:16,borderWidth:1,borderColor:divider,gap:12},simHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},simTitle:{fontSize:16,fontFamily:FontFamily.bold,color:'#fff'},simSub:{marginTop:2,fontSize:10,fontFamily:FontFamily.bold,color:muted},simPendingPill:{borderRadius:9999,borderWidth:1,borderColor:lime,paddingHorizontal:10,paddingVertical:5,backgroundColor:dark},simPendingPillText:{fontSize:11,fontFamily:FontFamily.bold,color:lime},simPresetGrid:{flexDirection:'row',flexWrap:'wrap',gap:8},simPresetChip:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:8},simPresetText:{fontSize:12,fontFamily:FontFamily.bold,color:lime},simInput:{minHeight:58,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:10,color:'#fff',fontFamily:FontFamily.medium,fontSize:13,textAlignVertical:'top'},simButton:{height:42,borderRadius:21,backgroundColor:lime,alignItems:'center',justifyContent:'center',paddingHorizontal:16},simButtonDisabled:{opacity:0.45},simButtonText:{fontSize:14,fontFamily:FontFamily.extraBold,color:card},simFeedback:{fontSize:12,fontFamily:FontFamily.medium,color:lime},
- captureStatusPill:{borderRadius:9999,paddingHorizontal:10,paddingVertical:5,borderWidth:1,maxWidth:'48%'},captureStatusOn:{backgroundColor:'rgba(197, 242, 119, 0.14)',borderColor:lime},captureStatusOff:{backgroundColor:dark,borderColor:'#ff7474'},captureStatusText:{fontSize:11,fontFamily:FontFamily.bold},captureStatusTextOn:{color:lime},captureStatusTextOff:{color:'#ff7474'},captureFallbackBox:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,padding:12,gap:4},captureFallbackTitle:{fontSize:13,fontFamily:FontFamily.bold,color:'#fff'},captureFallbackBody:{fontSize:12,fontFamily:FontFamily.regular,color:muted,lineHeight:17},captureAccessBtn:{height:40,borderRadius:20,backgroundColor:lime,alignItems:'center',justifyContent:'center',paddingHorizontal:14},captureAccessBtnText:{fontSize:13,fontFamily:FontFamily.extraBold,color:card},captureToggleRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:10},captureToggleTitle:{fontSize:14,fontFamily:FontFamily.bold,color:'#fff'},captureToggleHint:{marginTop:2,fontSize:11,fontFamily:FontFamily.regular,color:muted},captureAppsLabel:{fontSize:12,fontFamily:FontFamily.bold,color:muted},captureAppChip:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:11,paddingVertical:7},captureAppChipOn:{backgroundColor:lime,borderColor:lime},captureAppText:{fontSize:12,fontFamily:FontFamily.bold,color:'#fff'},captureAppTextOn:{color:card},captureCustomRow:{flexDirection:'row',alignItems:'center',gap:8},captureCustomInput:{flex:1,minWidth:0,height:42,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,color:'#fff',fontFamily:FontFamily.medium,fontSize:12},captureAddBtn:{height:42,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:lime,paddingHorizontal:14,alignItems:'center',justifyContent:'center'},captureAddBtnText:{fontSize:12,fontFamily:FontFamily.bold,color:lime},
- diagContainer:{marginTop:4,paddingTop:12,borderTopWidth:1,borderTopColor:divider,gap:8},diagHeaderRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},diagTitle:{fontSize:12,fontFamily:FontFamily.bold,color:muted},diagRefreshBtn:{borderRadius:9999,borderWidth:1,borderColor:divider,backgroundColor:dark,paddingHorizontal:10,paddingVertical:4},diagRefreshText:{fontSize:11,fontFamily:FontFamily.bold,color:lime},diagServiceBox:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6,borderRadius:10,borderWidth:1,paddingHorizontal:10,paddingVertical:8},diagServiceBoxOn:{backgroundColor:'rgba(197, 242, 119, 0.10)',borderColor:lime},diagServiceBoxOff:{backgroundColor:dark,borderColor:'#ff7474'},diagServiceLabel:{fontSize:11,fontFamily:FontFamily.bold,color:'#fff'},diagServiceValue:{fontSize:11,fontFamily:FontFamily.bold,flexShrink:1},diagServiceValueOn:{color:lime},diagServiceValueOff:{color:'#ff7474'},diagEmpty:{fontSize:11,fontFamily:FontFamily.regular,color:muted,lineHeight:16},diagList:{gap:8},diagRow:{borderRadius:10,backgroundColor:dark,borderWidth:1,borderColor:divider,padding:10,gap:5},diagRowTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},diagPkg:{flex:1,minWidth:0,fontSize:11,fontFamily:FontFamily.bold,color:'#fff'},diagTime:{fontSize:10,fontFamily:FontFamily.medium,color:muted},diagSnippet:{fontSize:11,fontFamily:FontFamily.regular,color:muted,lineHeight:15},diagMetaRow:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6,marginTop:2},diagBadges:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6,flex:1,minWidth:0},diagPill:{borderRadius:6,borderWidth:1,paddingHorizontal:7,paddingVertical:3},diagPillLime:{borderColor:lime,backgroundColor:'rgba(197, 242, 119, 0.12)'},diagPillAmber:{borderColor:'#f6c453',backgroundColor:'rgba(246, 196, 83, 0.12)'},diagPillDanger:{borderColor:'#ff7474',backgroundColor:'rgba(255, 116, 116, 0.12)'},diagPillMuted:{borderRadius:6,borderWidth:1,borderColor:divider,backgroundColor:card,paddingHorizontal:7,paddingVertical:3},diagPillText:{fontSize:10,fontFamily:FontFamily.bold},diagPillTextLime:{color:lime},diagPillTextAmber:{color:'#f6c453'},diagPillTextDanger:{color:'#ff7474'},diagPillTextMuted:{fontSize:10,fontFamily:FontFamily.bold,color:muted},diagAllowBtn:{borderRadius:8,borderWidth:1,borderColor:lime,backgroundColor:'rgba(197, 242, 119, 0.14)',paddingHorizontal:9,paddingVertical:4},diagAllowBtnText:{fontSize:10,fontFamily:FontFamily.extraBold,color:lime},diagAllowedPill:{borderRadius:8,borderWidth:1,borderColor:divider,backgroundColor:card,paddingHorizontal:8,paddingVertical:4},diagAllowedPillText:{fontSize:10,fontFamily:FontFamily.bold,color:lime},
+ simCard:{marginTop:Spacing.xl+2,borderRadius:BorderRadius.card,backgroundColor:Colors.cardBackground,padding:Spacing.lg,borderWidth:1,borderColor:Colors.cardBorderSubtle,gap:Spacing.md},simHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:Spacing.sm+2},simTitle:{fontSize:16,fontFamily:FontFamily.bold,color:Colors.textPrimary},simSub:{marginTop:2,fontSize:10,fontFamily:FontFamily.bold,color:Colors.textSecondary,letterSpacing:0.4},simPendingPill:{borderRadius:BorderRadius.full,borderWidth:1,borderColor:Colors.accent,paddingHorizontal:Spacing.sm+2,paddingVertical:5,backgroundColor:Colors.accentDim},simPendingPillText:{fontSize:11,fontFamily:FontFamily.bold,color:Colors.accent},simPresetGrid:{flexDirection:'row',flexWrap:'wrap',gap:Spacing.sm},simPresetChip:{borderRadius:BorderRadius.md,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.cardBorderSubtle,paddingHorizontal:Spacing.md,paddingVertical:Spacing.sm},simPresetText:{fontSize:12,fontFamily:FontFamily.bold,color:Colors.accent},simInput:{minHeight:62,borderRadius:BorderRadius.md,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.cardBorderSubtle,paddingHorizontal:Spacing.md,paddingVertical:Spacing.sm+2,color:Colors.textPrimary,fontFamily:FontFamily.medium,fontSize:13,textAlignVertical:'top'},simButton:{height:44,borderRadius:BorderRadius.full,backgroundColor:Colors.accent,alignItems:'center',justifyContent:'center',paddingHorizontal:Spacing.lg},simButtonDisabled:{opacity:0.45},simButtonText:{fontSize:14,fontFamily:FontFamily.extraBold,color:'#111114'},simFeedback:{fontSize:12,fontFamily:FontFamily.medium,color:Colors.accent},
+ captureStatusPill:{borderRadius:BorderRadius.full,paddingHorizontal:Spacing.sm+2,paddingVertical:5,borderWidth:1,maxWidth:'48%'},captureStatusOn:{backgroundColor:Colors.accentDim,borderColor:Colors.accent},captureStatusOff:{backgroundColor:Colors.dangerDim,borderColor:Colors.danger},captureStatusText:{fontSize:11,fontFamily:FontFamily.bold},captureStatusTextOn:{color:Colors.accent},captureStatusTextOff:{color:Colors.danger},captureFallbackBox:{borderRadius:BorderRadius.lg,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.cardBorderSubtle,padding:Spacing.md,gap:Spacing.xs},captureFallbackTitle:{fontSize:13,fontFamily:FontFamily.bold,color:Colors.textPrimary},captureFallbackBody:{fontSize:12,fontFamily:FontFamily.regular,color:Colors.textSecondary,lineHeight:17},captureActionRow:{flexDirection:'row',alignItems:'center',gap:Spacing.sm},captureAccessBtn:{height:44,borderRadius:BorderRadius.full,backgroundColor:Colors.accent,alignItems:'center',justifyContent:'center',paddingHorizontal:Spacing.md+2},captureAccessBtnText:{fontSize:13,fontFamily:FontFamily.extraBold,color:'#111114'},captureGuideBtn:{flex:0.85,height:44,borderRadius:BorderRadius.full,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.accent,alignItems:'center',justifyContent:'center',paddingHorizontal:Spacing.md},captureGuideBtnText:{fontSize:12,fontFamily:FontFamily.bold,color:Colors.accent},captureToggleRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:BorderRadius.lg,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.cardBorderSubtle,paddingHorizontal:Spacing.md,paddingVertical:Spacing.sm+2},captureToggleTitle:{fontSize:14,fontFamily:FontFamily.bold,color:Colors.textPrimary},captureToggleHint:{marginTop:2,fontSize:11,fontFamily:FontFamily.regular,color:Colors.textSecondary,lineHeight:15},captureAppsLabel:{fontSize:12,fontFamily:FontFamily.bold,color:Colors.textSecondary},captureAppChip:{borderRadius:BorderRadius.md,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.cardBorderSubtle,paddingHorizontal:Spacing.md,paddingVertical:7},captureAppChipOn:{backgroundColor:Colors.accent,borderColor:Colors.accent},captureAppText:{fontSize:12,fontFamily:FontFamily.bold,color:Colors.textPrimary},captureAppTextOn:{color:'#111114'},captureCustomRow:{flexDirection:'row',alignItems:'center',gap:Spacing.sm},captureCustomInput:{flex:1,minWidth:0,height:44,borderRadius:BorderRadius.md,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.cardBorderSubtle,paddingHorizontal:Spacing.md,color:Colors.textPrimary,fontFamily:FontFamily.medium,fontSize:12},captureAddBtn:{height:44,borderRadius:BorderRadius.md,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.accent,paddingHorizontal:Spacing.md+2,alignItems:'center',justifyContent:'center'},captureAddBtnText:{fontSize:12,fontFamily:FontFamily.bold,color:Colors.accent},
+ diagContainer:{marginTop:Spacing.xs,paddingTop:Spacing.md,borderTopWidth:1,borderTopColor:Colors.divider,gap:Spacing.sm},diagHeaderRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:Spacing.sm},diagTitle:{fontSize:12,fontFamily:FontFamily.bold,color:Colors.textSecondary},diagRefreshBtn:{borderRadius:BorderRadius.full,borderWidth:1,borderColor:Colors.cardBorderSubtle,backgroundColor:Colors.background,paddingHorizontal:Spacing.sm+2,paddingVertical:5},diagRefreshText:{fontSize:11,fontFamily:FontFamily.bold,color:Colors.accent},diagServiceBox:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6,borderRadius:BorderRadius.md,borderWidth:1,paddingHorizontal:Spacing.md,paddingVertical:Spacing.sm+1},diagServiceBoxOn:{backgroundColor:Colors.accentDim,borderColor:Colors.accent},diagServiceBoxOff:{backgroundColor:Colors.dangerDim,borderColor:Colors.danger},diagStatusDot:{width:7,height:7,borderRadius:BorderRadius.full},diagStatusDotOn:{backgroundColor:Colors.accent},diagStatusDotOff:{backgroundColor:Colors.danger},diagServiceLabel:{fontSize:11,fontFamily:FontFamily.bold,color:Colors.textPrimary},diagServiceValue:{fontSize:11,fontFamily:FontFamily.bold,flexShrink:1},diagServiceValueOn:{color:Colors.accent},diagServiceValueOff:{color:Colors.danger},diagEmpty:{fontSize:11,fontFamily:FontFamily.regular,color:Colors.textSecondary,lineHeight:16},diagList:{gap:Spacing.sm},diagRow:{borderRadius:BorderRadius.md,backgroundColor:Colors.background,borderWidth:1,borderColor:Colors.cardBorderSubtle,padding:Spacing.sm+2,gap:5},diagRowTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:Spacing.sm},diagPkg:{flex:1,minWidth:0,fontSize:11,fontFamily:FontFamily.bold,color:Colors.textPrimary},diagTime:{fontSize:10,fontFamily:FontFamily.medium,color:Colors.textSecondary},diagSnippet:{fontSize:11,fontFamily:FontFamily.regular,color:Colors.textSecondary,lineHeight:15},diagMetaRow:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6,marginTop:2},diagBadges:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6,flex:1,minWidth:0},diagPill:{borderRadius:BorderRadius.sm,borderWidth:1,paddingHorizontal:7,paddingVertical:3},diagPillLime:{borderColor:Colors.accent,backgroundColor:Colors.accentDim},diagPillAmber:{borderColor:'#f6c453',backgroundColor:'rgba(246, 196, 83, 0.14)'},diagPillDanger:{borderColor:Colors.danger,backgroundColor:Colors.dangerDim},diagPillMuted:{borderRadius:BorderRadius.sm,borderWidth:1,borderColor:Colors.divider,backgroundColor:Colors.cardBackground,paddingHorizontal:7,paddingVertical:3},diagPillText:{fontSize:10,fontFamily:FontFamily.bold},diagPillTextLime:{color:Colors.accent},diagPillTextAmber:{color:'#f6c453'},diagPillTextDanger:{color:Colors.danger},diagPillTextMuted:{fontSize:10,fontFamily:FontFamily.bold,color:Colors.textSecondary},diagAllowBtn:{borderRadius:BorderRadius.sm,borderWidth:1,borderColor:Colors.accent,backgroundColor:Colors.accentDim,paddingHorizontal:9,paddingVertical:4},diagAllowBtnText:{fontSize:10,fontFamily:FontFamily.extraBold,color:Colors.accent},diagAllowedPill:{borderRadius:BorderRadius.sm,borderWidth:1,borderColor:Colors.divider,backgroundColor:Colors.cardBackground,paddingHorizontal:Spacing.sm,paddingVertical:4},diagAllowedPillText:{fontSize:10,fontFamily:FontFamily.bold,color:Colors.accent},
 });
 
 export function TransactionRoute() { const params=useLocalSearchParams<{type?:string;accountId?:string}>(); return <AddTransactionScreen mode={params.type==='INCOME'?'income':params.type==='EXPENSE'?'expense':'transaction'} initialAccountId={params.accountId}/>; }

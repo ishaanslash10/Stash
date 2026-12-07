@@ -25,14 +25,15 @@ class StashNotificationListenerService : NotificationListenerService() {
   }
 
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
+    val ctx = applicationContext
     StashNotificationStorage.setServiceConnected(true)
+    if (!StashNotificationStorage.isEnabled(ctx)) return
     if (sbn == null) return
 
     val pkg = sbn.packageName?.trim().orEmpty()
-    if (pkg.isEmpty() || pkg == applicationContext.packageName) return
+    if (pkg.isEmpty() || pkg == ctx.packageName) return
 
     val notification = sbn.notification ?: return
-    val ctx = applicationContext
     val timestampMs = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis()
     val extras = notification.extras
     val title = extractTitle(extras)
@@ -57,26 +58,14 @@ class StashNotificationListenerService : NotificationListenerService() {
       return
     }
 
-    if (!StashNotificationStorage.isEnabled(ctx)) {
-      StashNotificationStorage.recordDiagnosticNotification(
-        context = ctx,
-        timestampMs = timestampMs,
-        sourcePackage = pkg,
-        title = title,
-        textSnippet = textSnippet,
-        decision = StashNotificationStorage.DECISION_IGNORED_DISABLED
-      )
-      return
-    }
-
     val allowedPackages = StashNotificationStorage.getAllowedPackages(ctx)
     if (!allowedPackages.contains(pkg)) {
       StashNotificationStorage.recordDiagnosticNotification(
         context = ctx,
         timestampMs = timestampMs,
         sourcePackage = pkg,
-        title = title,
-        textSnippet = textSnippet,
+        title = null,
+        textSnippet = StashNotificationStorage.REDACTED_TEXT_SNIPPET,
         decision = StashNotificationStorage.DECISION_IGNORED_PACKAGE_NOT_ALLOWED
       )
       return

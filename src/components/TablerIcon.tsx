@@ -3,10 +3,10 @@ import Svg, { Path } from 'react-native-svg';
 import { StyleProp, ViewStyle } from 'react-native';
 
 export type TablerIconName =
-  | 'adjustments' | 'arrow-down-left' | 'arrow-left' | 'arrow-left-right' | 'arrow-up-right' | 'building-bank'
+  | 'adjustments' | 'arrow-down-left' | 'arrow-left' | 'arrow-left-right' | 'arrow-up-right' | 'bell' | 'bolt' | 'building-bank'
   | 'calendar-event' | 'car' | 'chart-pie' | 'chevron-left' | 'chevron-right'
   | 'coin' | 'device-gamepad-2' | 'filter' | 'home' | 'language' | 'moneybag' | 'pizza'
-  | 'pig-money' | 'plus' | 'receipt' | 'search' | 'tools-kitchen-2' | 'train' | 'user' | 'wallet';
+  | 'pig-money' | 'plus' | 'receipt' | 'search' | 'shield-check' | 'tools-kitchen-2' | 'train' | 'user' | 'wallet';
 
 const paths: Record<TablerIconName, string[]> = {
   adjustments: [
@@ -20,6 +20,11 @@ const paths: Record<TablerIconName, string[]> = {
     'M17 3l4 4l-4 4', 'M3 7h18', 'M7 13l-4 4l4 4', 'M21 17H3',
   ],
   'arrow-up-right': ['M7 7h10v10', 'M7 17L17 7'],
+  bell: [
+    'M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6',
+    'M9 17v1a3 3 0 0 0 6 0v-1',
+  ],
+  bolt: ['M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11'],
   'building-bank': [
     'M3 21l18 0', 'M3 10l18 0', 'M5 6l7 -3l7 3', 'M4 10l0 11', 'M20 10l0 11',
     'M8 14l0 3', 'M12 14l0 3', 'M16 14l0 3',
@@ -73,6 +78,10 @@ const paths: Record<TablerIconName, string[]> = {
   plus: ['M12 5l0 14', 'M5 12l14 0'],
   receipt: ['M5 21v-16a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v16l-3 -2l-2 2l-2 -2l-2 2l-2 -2l-3 2m4 -14h6m-6 4h6m-2 4h2'],
   search: ['M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0', 'M21 21l-6 -6'],
+  'shield-check': [
+    'M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06',
+    'M15 19l2 2l4 -4',
+  ],
   'tools-kitchen-2': ['M19 3v12h-5c-.023 -3.681 .184 -7.406 5 -12m0 12v6h-1v-3m-10 -14v17m-3 -17v3a3 3 0 1 0 6 0v-3'],
   train: ['M21 13c0 -3.87 -3.37 -7 -10 -7h-8', 'M3 15h16a2 2 0 0 0 2 -2', 'M3 6v5h17.5', 'M3 11v4', 'M8 11v-5', 'M13 11v-4.5', 'M3 19h18'],
   user: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2'],

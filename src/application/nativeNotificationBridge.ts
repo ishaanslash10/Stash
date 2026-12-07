@@ -53,8 +53,18 @@ export interface MergedCaptureDiagnosticRow {
   jsOutcome: JsIngestDiagnosticOutcome | null;
 }
 
+export interface ShareIntentPayload {
+  intentId: string;
+  text?: string | null;
+  subject?: string | null;
+  mimeType?: string | null;
+  imageUri?: string | null;
+  sourceLabel?: string | null;
+}
+
 type StashNotificationEvents = {
   onNotificationCaptured: (payload: StagedNativeNotification) => void;
+  onShareIntentReceived: (payload: ShareIntentPayload) => void;
 };
 
 type StashNotificationNativeModule = EventEmitter<StashNotificationEvents> & {
@@ -64,6 +74,8 @@ type StashNotificationNativeModule = EventEmitter<StashNotificationEvents> & {
   peekStagedNotifications(): Promise<StagedNativeNotification[]>;
   acknowledgeStagedNotifications(eventIds: string[]): Promise<number>;
   getCaptureDiagnostics(): Promise<NativeCaptureDiagnostics>;
+  consumePendingShareIntent(): Promise<ShareIntentPayload | null>;
+  clearPendingShareIntent(intentId: string): Promise<void>;
 };
 
 const MODULE_NAME = 'StashNotificationListener';
@@ -250,6 +262,65 @@ export function subscribeToCapturedNotifications(
   }
   const subscription: EventSubscription = nativeModule.addListener(
     'onNotificationCaptured',
+    listener
+  );
+  return () => {
+    subscription.remove();
+  };
+}
+
+export async function consumePendingShareIntent(): Promise<ShareIntentPayload | null> {
+  const nativeModule = getNativeModule();
+  if (!nativeModule || typeof nativeModule.consumePendingShareIntent !== 'function') {
+    return null;
+  }
+  try {
+    const raw = await nativeModule.consumePendingShareIntent();
+    if (!raw || typeof raw !== 'object') return null;
+    const intentId = typeof raw.intentId === 'string' && raw.intentId ? raw.intentId : '';
+    const text = typeof raw.text === 'string' && raw.text.trim() ? raw.text.trim() : null;
+    const subject = typeof raw.subject === 'string' && raw.subject.trim() ? raw.subject.trim() : null;
+    const mimeType = typeof raw.mimeType === 'string' && raw.mimeType.trim() ? raw.mimeType.trim() : null;
+    const imageUri = typeof raw.imageUri === 'string' && raw.imageUri.trim() ? raw.imageUri.trim() : null;
+    const sourceLabel =
+      typeof raw.sourceLabel === 'string' && raw.sourceLabel.trim() ? raw.sourceLabel.trim() : null;
+    if (!text && !subject && !imageUri) {
+      return null;
+    }
+    return {
+      intentId: intentId || `share-${Date.now()}`,
+      text,
+      subject,
+      mimeType,
+      imageUri,
+      sourceLabel,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function clearPendingShareIntent(intentId: string): Promise<void> {
+  const nativeModule = getNativeModule();
+  if (!nativeModule || !intentId || typeof nativeModule.clearPendingShareIntent !== 'function') {
+    return;
+  }
+  try {
+    await nativeModule.clearPendingShareIntent(intentId);
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export function subscribeToShareIntents(
+  listener: (payload: ShareIntentPayload) => void
+): () => void {
+  const nativeModule = getNativeModule();
+  if (!nativeModule || typeof nativeModule.addListener !== 'function') {
+    return () => {};
+  }
+  const subscription: EventSubscription = nativeModule.addListener(
+    'onShareIntentReceived',
     listener
   );
   return () => {

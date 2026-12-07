@@ -1,6 +1,7 @@
 import { AccountRepository } from '@/data/repositories/accountRepository';
 import { BudgetRepository } from '@/data/repositories/budgetRepository';
 import { CategoryRepository } from '@/data/repositories/categoryRepository';
+import { SettingsRepository } from '@/data/repositories/settingsRepository';
 import { TransactionRepository } from '@/data/repositories/transactionRepository';
 import { calculateTotalBalance } from '@/domain/calculations';
 import {
@@ -81,6 +82,7 @@ describe('database migrations and production vs dev seeding', () => {
       expect(transactions).toHaveLength(0);
       expect(budgets).toHaveLength(0);
       expect(calculateTotalBalance(accounts, transactions, [])).toBe(0);
+      expect(await new SettingsRepository(db as any).get('auto_capture_enabled')).toBe('0');
     } finally {
       sqlite.close();
     }

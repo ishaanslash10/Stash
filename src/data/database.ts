@@ -256,6 +256,9 @@ export async function seedDefaultDataIfEmpty(
       await db.runAsync(
         `INSERT OR REPLACE INTO settings (key, value) VALUES ('currency', 'INR');`
       );
+      await db.runAsync(
+        `INSERT OR IGNORE INTO settings (key, value) VALUES ('auto_capture_enabled', '0');`
+      );
     });
   }
 }

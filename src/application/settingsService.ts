@@ -29,7 +29,7 @@ export class SettingsService {
 
   async getAutoCaptureEnabled(): Promise<boolean> {
     const val = await this.settingsRepo.get(KEY_AUTO_CAPTURE_ENABLED);
-    return val === null ? true : val === '1';
+    return val === '1';
   }
 
   async setAutoCaptureEnabled(enabled: boolean): Promise<void> {

@@ -9,7 +9,10 @@ import {
   Refund,
   Transaction,
 } from '@/domain/models';
-import { NotificationIngestResult } from '@/application/pendingTransactionService';
+import {
+  NotificationIngestResult,
+  SharedTextIngestResult,
+} from '@/application/pendingTransactionService';
 import {
   flushStagedNotifications,
   formatDiagnosticTextSnippet,
@@ -193,6 +196,7 @@ interface FinancialContextType {
   openQuickCategorize: (pendingId?: string) => void;
   closeQuickCategorize: () => void;
   ingestNotification: (payload: NotificationCapturePayload) => Promise<NotificationIngestResult>;
+  ingestSharedText: (sharedText: string, sourceLabel?: string) => Promise<SharedTextIngestResult>;
   approvePendingTransaction: (params: {
     pendingId: string;
     accountId: string;
@@ -220,6 +224,18 @@ interface FinancialContextType {
 
 const FinancialContext = createContext<FinancialContextType | null>(null);
 
+function sanitizeDiagnosticsForBuild(
+  diagnostics: NativeCaptureDiagnostics
+): NativeCaptureDiagnostics {
+  if (__DEV__) {
+    return diagnostics;
+  }
+  return {
+    serviceConnected: diagnostics.serviceConnected,
+    recentNotifications: [],
+  };
+}
+
 export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [container, setContainer] = useState<AppContainer | null>(null);
   const containerRef = useRef<AppContainer | null>(null);
@@ -232,7 +248,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
   const [nativeCaptureSupported] = useState(() => isNativeCaptureAvailable());
   const [notificationPermissionGranted, setNotificationPermissionGranted] = useState(false);
-  const [autoCaptureEnabled, setAutoCaptureEnabledState] = useState(true);
+  const [autoCaptureEnabled, setAutoCaptureEnabledState] = useState(false);
   const [allowedCapturePackages, setAllowedCapturePackagesState] = useState<string[]>(() => [
     ...DEFAULT_ALLOWED_CAPTURE_PACKAGES,
   ]);
@@ -296,7 +312,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setAutoCaptureEnabledState(savedAutoCaptureEnabled);
       setAllowedCapturePackagesState(savedAllowedPackages);
       setNotificationPermissionGranted(permGranted);
-      setCaptureDiagnostics(diagnostics);
+      setCaptureDiagnostics(sanitizeDiagnosticsForBuild(diagnostics));
       void syncNativeCaptureConfig(savedAutoCaptureEnabled, savedAllowedPackages).catch(() => undefined);
       setPendingTransactions(pending);
       setActivePendingId((prev) =>
@@ -474,6 +490,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const resetToDemo = async () => {
+    if (!__DEV__) return;
     await runMutation((appContainer) => appContainer.settingsService.resetToDemoData());
   };
 
@@ -499,6 +516,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const recordJsIngestOutcome = useCallback(
     (payload: NotificationCapturePayload, res: NotificationIngestResult) => {
+      if (!__DEV__) return;
       const outcome: JsIngestDiagnosticEntry['outcome'] =
         res.outcome === 'ignored' ? 'ignored_unparsed' : res.outcome;
       const entry: JsIngestDiagnosticEntry = {
@@ -524,6 +542,32 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         await refresh();
         if (res.item) {
           setActivePendingId(res.item.id);
+        }
+      }
+      return res;
+    },
+    [recordJsIngestOutcome, refresh]
+  );
+
+  const ingestSharedText = useCallback(
+    async (sharedText: string, sourceLabel?: string): Promise<SharedTextIngestResult> => {
+      const activeContainer = containerRef.current ?? (await getAppContainer());
+      const res = await activeContainer.pendingTransactionService.ingestSharedText(
+        sharedText,
+        sourceLabel
+      );
+      recordJsIngestOutcome(
+        {
+          sourcePackage: sourceLabel?.trim() || 'Share Sheet',
+          text: sharedText,
+        },
+        res
+      );
+      if (res.outcome === 'queued') {
+        await refresh();
+        if (res.item) {
+          setActivePendingId(res.item.id);
+          setIsQuickCategorizeOpen(true);
         }
       }
       return res;
@@ -558,7 +602,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const refreshCaptureDiagnostics = useCallback(async () => {
-    const diagnostics = await getCaptureDiagnostics();
+    const diagnostics = sanitizeDiagnosticsForBuild(await getCaptureDiagnostics());
     setCaptureDiagnostics(diagnostics);
     return diagnostics;
   }, []);
@@ -739,6 +783,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         openQuickCategorize,
         closeQuickCategorize,
         ingestNotification,
+        ingestSharedText,
         approvePendingTransaction,
         dismissPendingTransaction,
         nativeCaptureSupported,

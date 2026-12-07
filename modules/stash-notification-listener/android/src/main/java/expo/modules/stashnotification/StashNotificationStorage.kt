@@ -1,6 +1,7 @@
 package expo.modules.stashnotification
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -25,6 +26,7 @@ object StashNotificationStorage {
   const val DECISION_IGNORED_DISABLED = "ignored_disabled"
   const val DECISION_IGNORED_PACKAGE_NOT_ALLOWED = "ignored_package_not_allowed"
   const val DECISION_IGNORED_ONGOING_OR_GROUP = "ignored_ongoing_or_group"
+  const val REDACTED_TEXT_SNIPPET = "[Redacted]"
 
   val DEFAULT_ALLOWED_PACKAGES = listOf(
     "com.google.android.apps.nbu.paisa.user", // Google Pay
@@ -48,6 +50,10 @@ object StashNotificationStorage {
 
   fun isServiceConnected(): Boolean = serviceConnected
 
+  fun isDebugBuild(context: Context): Boolean {
+    return (context.applicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+  }
+
   fun buildTextSnippet(rawText: String?): String {
     val normalized = rawText?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
     if (normalized.length <= MAX_TEXT_SNIPPET_LENGTH) return normalized
@@ -61,9 +67,9 @@ object StashNotificationStorage {
     synchronized(lock) {
       val sp = prefs(context)
       if (!sp.getBoolean(KEY_CONFIG_SAVED, false)) {
-        return true
+        return false
       }
-      return sp.getBoolean(KEY_ENABLED, true)
+      return sp.getBoolean(KEY_ENABLED, false)
     }
   }
 
@@ -179,17 +185,32 @@ object StashNotificationStorage {
   ) {
     synchronized(lock) {
       val sp = prefs(context)
+      if (!isDebugBuild(context)) {
+        if (sp.contains(KEY_RECENT_DIAGNOSTICS)) {
+          sp.edit().remove(KEY_RECENT_DIAGNOSTICS).commit()
+        }
+        return
+      }
+
+      val isBlockedPackage = decision == DECISION_IGNORED_PACKAGE_NOT_ALLOWED
+      val sanitizedTitle = if (isBlockedPackage) null else title
+      val sanitizedSnippet = if (isBlockedPackage) {
+        REDACTED_TEXT_SNIPPET
+      } else {
+        buildTextSnippet(textSnippet)
+      }
+
       val history = parseQueueJson(sp.getString(KEY_RECENT_DIAGNOSTICS, null))
 
       val entry = JSONObject().apply {
         put("timestampMs", timestampMs)
         put("sourcePackage", sourcePackage)
-        if (!title.isNullOrBlank()) {
-          put("title", title)
+        if (!sanitizedTitle.isNullOrBlank()) {
+          put("title", sanitizedTitle)
         } else {
           put("title", JSONObject.NULL)
         }
-        put("textSnippet", buildTextSnippet(textSnippet))
+        put("textSnippet", sanitizedSnippet)
         put("decision", decision)
       }
       history.put(entry)
@@ -206,7 +227,18 @@ object StashNotificationStorage {
 
   fun getCaptureDiagnostics(context: Context): Map<String, Any?> {
     synchronized(lock) {
-      val history = parseQueueJson(prefs(context).getString(KEY_RECENT_DIAGNOSTICS, null))
+      val sp = prefs(context)
+      if (!isDebugBuild(context)) {
+        if (sp.contains(KEY_RECENT_DIAGNOSTICS)) {
+          sp.edit().remove(KEY_RECENT_DIAGNOSTICS).commit()
+        }
+        return mapOf(
+          "serviceConnected" to serviceConnected,
+          "recentNotifications" to emptyList<Map<String, Any?>>()
+        )
+      }
+
+      val history = parseQueueJson(sp.getString(KEY_RECENT_DIAGNOSTICS, null))
       val recent = ArrayList<Map<String, Any?>>(history.length())
       for (i in history.length() - 1 downTo 0) {
         val obj = history.optJSONObject(i) ?: continue
@@ -249,13 +281,20 @@ object StashNotificationStorage {
   }
 
   private fun diagnosticJsonToMap(obj: JSONObject): Map<String, Any?> {
-    val rawTitle = if (obj.isNull("title")) null else obj.optString("title", "")
+    val decision = obj.optString("decision", "")
+    val isBlockedPackage = decision == DECISION_IGNORED_PACKAGE_NOT_ALLOWED
+    val rawTitle = if (isBlockedPackage || obj.isNull("title")) null else obj.optString("title", "")
+    val textSnippet = if (isBlockedPackage) {
+      REDACTED_TEXT_SNIPPET
+    } else {
+      obj.optString("textSnippet", "")
+    }
     return mapOf(
       "timestampMs" to obj.optDouble("timestampMs", System.currentTimeMillis().toDouble()),
       "sourcePackage" to obj.optString("sourcePackage", ""),
       "title" to rawTitle?.takeIf { it.isNotBlank() },
-      "textSnippet" to obj.optString("textSnippet", ""),
-      "decision" to obj.optString("decision", "")
+      "textSnippet" to textSnippet,
+      "decision" to decision
     )
   }
 }

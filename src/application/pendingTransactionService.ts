@@ -7,7 +7,7 @@ import {
 import { getSelectableAccounts } from '@/domain/accountAvailability';
 import { isCategoryCompatibleWithTransaction } from '@/domain/categoryCompatibility';
 import { isValidCalendarDate } from '@/domain/dates';
-import { validateAmount } from '@/domain/money';
+import { formatCurrencyFromBase, validateAmount } from '@/domain/money';
 import { parseIndianTransactionNotification } from '@/domain/notificationParser';
 import { AccountRepository } from '@/data/repositories/accountRepository';
 import { CategoryRepository } from '@/data/repositories/categoryRepository';
@@ -18,6 +18,10 @@ export type NotificationIngestOutcome = 'queued' | 'duplicate' | 'ignored';
 export interface NotificationIngestResult {
   outcome: NotificationIngestOutcome;
   item?: PendingTransaction;
+}
+
+export interface SharedTextIngestResult extends NotificationIngestResult {
+  feedback: string;
 }
 
 export class PendingTransactionService {
@@ -82,6 +86,53 @@ export class PendingTransactionService {
     return {
       outcome: inserted ? 'queued' : 'duplicate',
       item,
+    };
+  }
+
+  /**
+   * Feeds shared payment text or receipt copy from the Share Sheet into Layer A's parser
+   * and enqueues valid matches into `pending_transactions`, returning user-facing feedback.
+   */
+  async ingestSharedText(
+    sharedText: string,
+    sourceLabel?: string
+  ): Promise<SharedTextIngestResult> {
+    const trimmedText = typeof sharedText === 'string' ? sharedText.trim() : '';
+    if (!trimmedText) {
+      return {
+        outcome: 'ignored',
+        feedback: 'No payment text found in the shared content.',
+      };
+    }
+
+    const cleanedLabel = sourceLabel?.trim() || undefined;
+    const isPackageId = Boolean(
+      cleanedLabel && /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/i.test(cleanedLabel)
+    );
+
+    const res = await this.ingestNotification({
+      sourcePackage: cleanedLabel || 'Share Sheet',
+      sourceApp: cleanedLabel && !isPackageId ? cleanedLabel : undefined,
+      text: trimmedText,
+    });
+
+    if (res.outcome === 'queued' && res.item) {
+      return {
+        ...res,
+        feedback: `Captured ${res.item.parsedMerchant} (${formatCurrencyFromBase(res.item.parsedAmountPaise, 'INR')}) for review.`,
+      };
+    }
+    if (res.outcome === 'duplicate' && res.item) {
+      return {
+        ...res,
+        feedback: `Already captured (${res.item.parsedMerchant} · ${formatCurrencyFromBase(res.item.parsedAmountPaise, 'INR')}).`,
+      };
+    }
+
+    return {
+      outcome: 'ignored',
+      feedback:
+        'Could not match a valid transaction in the shared text (missing amount or debit/credit wording, or filtered as OTP/promo/failed).',
     };
   }
 

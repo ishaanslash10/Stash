@@ -199,4 +199,39 @@ describe('PendingTransactionService', () => {
       f.sqlite.close();
     }
   });
+
+  it('ingests shared payment text via ingestSharedText with clear feedback for queued, duplicate, and unparsed text', async () => {
+    const f = createFixture();
+    try {
+      const queued = await f.service.ingestSharedText(
+        'Paid ₹350.00 to Swiggy Ref No 1122334455',
+        'com.google.android.apps.nbu.paisa.user'
+      );
+      expect(queued.outcome).toBe('queued');
+      expect(queued.item?.sourceApp).toBe('Google Pay');
+      expect(queued.item?.parsedMerchant).toBe('Swiggy');
+      expect(queued.item?.parsedAmountPaise).toBe(35000);
+      expect(queued.feedback).toContain('Swiggy');
+      expect(queued.feedback).toContain('350.00');
+
+      const dup = await f.service.ingestSharedText(
+        'Paid ₹350.00 to Swiggy Ref No 1122334455',
+        'Share Sheet'
+      );
+      expect(dup.outcome).toBe('duplicate');
+      expect(dup.feedback).toContain('Already captured');
+
+      const otpIgnored = await f.service.ingestSharedText(
+        'Your OTP for transaction of Rs. 500 is 123456'
+      );
+      expect(otpIgnored.outcome).toBe('ignored');
+      expect(otpIgnored.feedback).toContain('Could not match a valid transaction');
+
+      const emptyIgnored = await f.service.ingestSharedText('   ');
+      expect(emptyIgnored.outcome).toBe('ignored');
+      expect(emptyIgnored.feedback).toContain('No payment text found');
+    } finally {
+      f.sqlite.close();
+    }
+  });
 });
