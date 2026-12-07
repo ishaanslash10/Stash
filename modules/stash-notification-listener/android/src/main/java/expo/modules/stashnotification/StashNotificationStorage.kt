@@ -16,7 +16,15 @@ object StashNotificationStorage {
   private const val KEY_ENABLED = "auto_capture_enabled"
   private const val KEY_ALLOWED_PACKAGES = "allowed_packages_json"
   private const val KEY_STAGED_QUEUE = "staged_notifications_json"
+  private const val KEY_RECENT_DIAGNOSTICS = "recent_diagnostics_json"
   private const val MAX_STAGED_ITEMS = 100
+  private const val MAX_DIAGNOSTIC_ITEMS = 5
+  private const val MAX_TEXT_SNIPPET_LENGTH = 120
+
+  const val DECISION_STAGED = "staged"
+  const val DECISION_IGNORED_DISABLED = "ignored_disabled"
+  const val DECISION_IGNORED_PACKAGE_NOT_ALLOWED = "ignored_package_not_allowed"
+  const val DECISION_IGNORED_ONGOING_OR_GROUP = "ignored_ongoing_or_group"
 
   val DEFAULT_ALLOWED_PACKAGES = listOf(
     "com.google.android.apps.nbu.paisa.user", // Google Pay
@@ -30,6 +38,21 @@ object StashNotificationStorage {
   )
 
   private val lock = Any()
+
+  @Volatile
+  private var serviceConnected: Boolean = false
+
+  fun setServiceConnected(connected: Boolean) {
+    serviceConnected = connected
+  }
+
+  fun isServiceConnected(): Boolean = serviceConnected
+
+  fun buildTextSnippet(rawText: String?): String {
+    val normalized = rawText?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+    if (normalized.length <= MAX_TEXT_SNIPPET_LENGTH) return normalized
+    return normalized.take(MAX_TEXT_SNIPPET_LENGTH - 3) + "..."
+  }
 
   private fun prefs(context: Context) =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -146,6 +169,56 @@ object StashNotificationStorage {
     }
   }
 
+  fun recordDiagnosticNotification(
+    context: Context,
+    timestampMs: Long,
+    sourcePackage: String,
+    title: String?,
+    textSnippet: String,
+    decision: String
+  ) {
+    synchronized(lock) {
+      val sp = prefs(context)
+      val history = parseQueueJson(sp.getString(KEY_RECENT_DIAGNOSTICS, null))
+
+      val entry = JSONObject().apply {
+        put("timestampMs", timestampMs)
+        put("sourcePackage", sourcePackage)
+        if (!title.isNullOrBlank()) {
+          put("title", title)
+        } else {
+          put("title", JSONObject.NULL)
+        }
+        put("textSnippet", buildTextSnippet(textSnippet))
+        put("decision", decision)
+      }
+      history.put(entry)
+
+      val bounded = JSONArray()
+      val startIdx = maxOf(0, history.length() - MAX_DIAGNOSTIC_ITEMS)
+      for (i in startIdx until history.length()) {
+        bounded.put(history.getJSONObject(i))
+      }
+
+      sp.edit().putString(KEY_RECENT_DIAGNOSTICS, bounded.toString()).commit()
+    }
+  }
+
+  fun getCaptureDiagnostics(context: Context): Map<String, Any?> {
+    synchronized(lock) {
+      val history = parseQueueJson(prefs(context).getString(KEY_RECENT_DIAGNOSTICS, null))
+      val recent = ArrayList<Map<String, Any?>>(history.length())
+      for (i in history.length() - 1 downTo 0) {
+        val obj = history.optJSONObject(i) ?: continue
+        recent.add(diagnosticJsonToMap(obj))
+      }
+      return mapOf(
+        "serviceConnected" to serviceConnected,
+        "recentNotifications" to recent
+      )
+    }
+  }
+
   private fun parseStringArrayJson(raw: String): List<String> {
     return try {
       val arr = JSONArray(raw)
@@ -172,6 +245,17 @@ object StashNotificationStorage {
       "title" to rawTitle?.takeIf { it.isNotBlank() },
       "text" to obj.optString("text", ""),
       "timestampMs" to obj.optDouble("timestampMs", System.currentTimeMillis().toDouble())
+    )
+  }
+
+  private fun diagnosticJsonToMap(obj: JSONObject): Map<String, Any?> {
+    val rawTitle = if (obj.isNull("title")) null else obj.optString("title", "")
+    return mapOf(
+      "timestampMs" to obj.optDouble("timestampMs", System.currentTimeMillis().toDouble()),
+      "sourcePackage" to obj.optString("sourcePackage", ""),
+      "title" to rawTitle?.takeIf { it.isNotBlank() },
+      "textSnippet" to obj.optString("textSnippet", ""),
+      "decision" to obj.optString("decision", "")
     )
   }
 }

@@ -66,5 +66,9 @@ class StashNotificationModule : Module() {
     AsyncFunction("acknowledgeStagedNotifications") { eventIds: List<String> ->
       StashNotificationStorage.acknowledgeStagedNotifications(context, eventIds)
     }
+
+    AsyncFunction("getCaptureDiagnostics") {
+      StashNotificationStorage.getCaptureDiagnostics(context)
+    }
   }
 }

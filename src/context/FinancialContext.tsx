@@ -12,8 +12,12 @@ import {
 import { NotificationIngestResult } from '@/application/pendingTransactionService';
 import {
   flushStagedNotifications,
+  formatDiagnosticTextSnippet,
+  getCaptureDiagnostics,
   isNativeCaptureAvailable,
   isNotificationListenerPermissionGranted,
+  JsIngestDiagnosticEntry,
+  NativeCaptureDiagnostics,
   openNotificationListenerSettings,
   subscribeToCapturedNotifications,
   syncNativeCaptureConfig,
@@ -205,7 +209,10 @@ interface FinancialContextType {
   notificationPermissionGranted: boolean;
   autoCaptureEnabled: boolean;
   allowedCapturePackages: string[];
+  captureDiagnostics: NativeCaptureDiagnostics;
+  recentJsIngestOutcomes: JsIngestDiagnosticEntry[];
   refreshNotificationPermission: () => Promise<boolean>;
+  refreshCaptureDiagnostics: () => Promise<NativeCaptureDiagnostics>;
   openNotificationSettings: () => Promise<boolean>;
   setAutoCaptureEnabled: (enabled: boolean) => Promise<void>;
   setAllowedCapturePackages: (packages: string[]) => Promise<void>;
@@ -229,6 +236,11 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [allowedCapturePackages, setAllowedCapturePackagesState] = useState<string[]>(() => [
     ...DEFAULT_ALLOWED_CAPTURE_PACKAGES,
   ]);
+  const [captureDiagnostics, setCaptureDiagnostics] = useState<NativeCaptureDiagnostics>({
+    serviceConnected: false,
+    recentNotifications: [],
+  });
+  const [recentJsIngestOutcomes, setRecentJsIngestOutcomes] = useState<JsIngestDiagnosticEntry[]>([]);
   const flushInFlightRef = useRef<Promise<void> | null>(null);
   const hasInitialFlushRef = useRef(false);
   const [currentMonth, setCurrentMonth] = useState(() => {
@@ -259,6 +271,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         savedAutoCaptureEnabled,
         savedAllowedPackages,
         permGranted,
+        diagnostics,
       ] = await Promise.all([
         appContainer.dashboardService.getHomeDashboard(currentMonth),
         appContainer.accountService.getAccountsWithBalances(true),
@@ -271,6 +284,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         appContainer.settingsService.getAutoCaptureEnabled(),
         appContainer.settingsService.getAllowedCapturePackages(),
         isNotificationListenerPermissionGranted(),
+        getCaptureDiagnostics(),
       ]);
 
       if (dataLoader.getState().isInitialized) {
@@ -282,6 +296,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setAutoCaptureEnabledState(savedAutoCaptureEnabled);
       setAllowedCapturePackagesState(savedAllowedPackages);
       setNotificationPermissionGranted(permGranted);
+      setCaptureDiagnostics(diagnostics);
       void syncNativeCaptureConfig(savedAutoCaptureEnabled, savedAllowedPackages).catch(() => undefined);
       setPendingTransactions(pending);
       setActivePendingId((prev) =>
@@ -482,10 +497,29 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsQuickCategorizeOpen(false);
   }, []);
 
+  const recordJsIngestOutcome = useCallback(
+    (payload: NotificationCapturePayload, res: NotificationIngestResult) => {
+      const outcome: JsIngestDiagnosticEntry['outcome'] =
+        res.outcome === 'ignored' ? 'ignored_unparsed' : res.outcome;
+      const entry: JsIngestDiagnosticEntry = {
+        timestampMs:
+          typeof payload.timestampMs === 'number' && Number.isFinite(payload.timestampMs)
+            ? payload.timestampMs
+            : Date.now(),
+        sourcePackage: payload.sourcePackage.trim() || 'unknown',
+        textSnippet: formatDiagnosticTextSnippet(payload.text, payload.title),
+        outcome,
+      };
+      setRecentJsIngestOutcomes((prev) => [entry, ...prev].slice(0, 5));
+    },
+    []
+  );
+
   const ingestNotification = useCallback(
     async (payload: NotificationCapturePayload): Promise<NotificationIngestResult> => {
       const activeContainer = containerRef.current ?? (await getAppContainer());
       const res = await activeContainer.pendingTransactionService.ingestNotification(payload);
+      recordJsIngestOutcome(payload, res);
       if (res.outcome === 'queued') {
         await refresh();
         if (res.item) {
@@ -494,7 +528,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       return res;
     },
-    [refresh]
+    [recordJsIngestOutcome, refresh]
   );
 
   const approvePendingTransaction = async (params: {
@@ -523,6 +557,12 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return granted;
   }, []);
 
+  const refreshCaptureDiagnostics = useCallback(async () => {
+    const diagnostics = await getCaptureDiagnostics();
+    setCaptureDiagnostics(diagnostics);
+    return diagnostics;
+  }, []);
+
   const openNotificationSettings = useCallback(async () => {
     return openNotificationListenerSettings();
   }, []);
@@ -533,7 +573,8 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const allowed = await activeContainer.settingsService.getAllowedCapturePackages();
     setAutoCaptureEnabledState(enabled);
     await syncNativeCaptureConfig(enabled, allowed).catch(() => undefined);
-  }, []);
+    await refreshCaptureDiagnostics().catch(() => undefined);
+  }, [refreshCaptureDiagnostics]);
 
   const setAllowedCapturePackages = useCallback(async (packages: string[]) => {
     const normalized = normalizePackageList(packages);
@@ -542,7 +583,8 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const enabled = await activeContainer.settingsService.getAutoCaptureEnabled();
     setAllowedCapturePackagesState(normalized);
     await syncNativeCaptureConfig(enabled, normalized).catch(() => undefined);
-  }, []);
+    await refreshCaptureDiagnostics().catch(() => undefined);
+  }, [refreshCaptureDiagnostics]);
 
   const flushNativeStagedNotifications = useCallback(async () => {
     if (!nativeCaptureSupported) return;
@@ -554,10 +596,14 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!enabled) return;
 
       const summary = await flushStagedNotifications({
-        ingest: (payload) =>
-          activeContainer.pendingTransactionService.ingestNotification(payload),
+        ingest: async (payload) => {
+          const res = await activeContainer.pendingTransactionService.ingestNotification(payload);
+          recordJsIngestOutcome(payload, res);
+          return res;
+        },
       });
 
+      await refreshCaptureDiagnostics().catch(() => undefined);
       if (summary.queued > 0) {
         await refresh();
       }
@@ -569,7 +615,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     flushInFlightRef.current = op;
     return op;
-  }, [nativeCaptureSupported, refresh]);
+  }, [nativeCaptureSupported, recordJsIngestOutcome, refresh, refreshCaptureDiagnostics]);
 
   useEffect(() => {
     if (!nativeCaptureSupported || !loadState.isInitialized || hasInitialFlushRef.current) {
@@ -585,6 +631,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState !== 'active') return;
       void refreshNotificationPermission().catch(() => undefined);
+      void refreshCaptureDiagnostics().catch(() => undefined);
       void flushNativeStagedNotifications().catch(() => undefined);
     });
 
@@ -596,7 +643,12 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       appStateSub.remove();
       unsubscribeNative();
     };
-  }, [flushNativeStagedNotifications, nativeCaptureSupported, refreshNotificationPermission]);
+  }, [
+    flushNativeStagedNotifications,
+    nativeCaptureSupported,
+    refreshCaptureDiagnostics,
+    refreshNotificationPermission,
+  ]);
 
   const setCurrency = useCallback(async (code: CurrencyCode) => {
     const normalized = getCurrencyConfig(code).code;
@@ -693,7 +745,10 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         notificationPermissionGranted,
         autoCaptureEnabled,
         allowedCapturePackages,
+        captureDiagnostics,
+        recentJsIngestOutcomes,
         refreshNotificationPermission,
+        refreshCaptureDiagnostics,
         openNotificationSettings,
         setAutoCaptureEnabled,
         setAllowedCapturePackages,

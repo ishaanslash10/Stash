@@ -10,8 +10,11 @@ import { TransactionRepository } from '@/data/repositories/transactionRepository
 import {
   acknowledgeStagedNotifications,
   flushStagedNotifications,
+  formatDiagnosticTextSnippet,
+  getCaptureDiagnostics,
   isNativeCaptureAvailable,
   isNotificationListenerPermissionGranted,
+  mergeCaptureDiagnostics,
   openNotificationListenerSettings,
   peekStagedNotifications,
   StagedNativeNotification,
@@ -140,6 +143,10 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
     await expect(syncNativeCaptureConfig(true, ['com.phonepe.app'])).resolves.toBeUndefined();
     expect(await peekStagedNotifications()).toEqual([]);
     expect(await acknowledgeStagedNotifications(['evt-1'])).toBe(0);
+    expect(await getCaptureDiagnostics()).toEqual({
+      serviceConnected: false,
+      recentNotifications: [],
+    });
 
     const unsubscribe = subscribeToCapturedNotifications(() => undefined);
     expect(() => unsubscribe()).not.toThrow();
@@ -154,6 +161,18 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
       syncCaptureConfig: jest.fn(async () => undefined),
       peekStagedNotifications: jest.fn(async () => []),
       acknowledgeStagedNotifications: jest.fn(async (ids: string[]) => ids.length),
+      getCaptureDiagnostics: jest.fn(async () => ({
+        serviceConnected: true,
+        recentNotifications: [
+          {
+            timestampMs: 1765134000000,
+            sourcePackage: 'com.oneplus.mms',
+            title: 'HDFCBK',
+            textSnippet: 'Rs. 450 debited from A/c **1234',
+            decision: 'ignored_package_not_allowed',
+          },
+        ],
+      })),
       addListener,
     };
     mockState.nativeModule = moduleStub;
@@ -161,6 +180,18 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
     expect(isNativeCaptureAvailable()).toBe(true);
     expect(await isNotificationListenerPermissionGranted()).toBe(true);
     expect(await openNotificationListenerSettings()).toBe(true);
+    expect(await getCaptureDiagnostics()).toEqual({
+      serviceConnected: true,
+      recentNotifications: [
+        {
+          timestampMs: 1765134000000,
+          sourcePackage: 'com.oneplus.mms',
+          title: 'HDFCBK',
+          textSnippet: 'Rs. 450 debited from A/c **1234',
+          decision: 'ignored_package_not_allowed',
+        },
+      ],
+    });
 
     await syncNativeCaptureConfig(false, ['com.phonepe.app']);
     expect(moduleStub.syncCaptureConfig).toHaveBeenCalledWith(false, ['com.phonepe.app']);
@@ -270,6 +301,86 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
     // Only evt-ok was acknowledged; evt-fail stays safely staged for next retry
     expect(ackSpy).toHaveBeenCalledWith(['evt-ok']);
     expect(stagingQueue.map((item) => item.eventId)).toEqual(['evt-fail']);
+  });
+
+  it('correlates Kotlin diagnostic decisions with JS parser outcomes and normalizes snippets', () => {
+    const longText = 'Paid   ₹250.00\nto   Swiggy   for   dinner   with   extra   promo   details   ' + 'x'.repeat(90);
+    const snippet = formatDiagnosticTextSnippet(longText);
+    expect(snippet.length).toBe(120);
+    expect(snippet.endsWith('...')).toBe(true);
+    expect(snippet.includes('\n')).toBe(false);
+
+    const merged = mergeCaptureDiagnostics(
+      [
+        {
+          timestampMs: 3000,
+          sourcePackage: 'com.google.android.apps.messaging',
+          title: 'HDFC Bank',
+          textSnippet: 'Your cashback offer is waiting',
+          decision: 'staged',
+        },
+        {
+          timestampMs: 2000,
+          sourcePackage: 'com.oneplus.mms',
+          title: 'ICICIB',
+          textSnippet: 'INR 499 debited from A/c XX5678',
+          decision: 'ignored_package_not_allowed',
+        },
+        {
+          timestampMs: 1000,
+          sourcePackage: 'com.google.android.apps.nbu.paisa.user',
+          title: 'Google Pay',
+          textSnippet: 'Paid ₹250.00 to Swiggy',
+          decision: 'staged',
+        },
+      ],
+      [
+        {
+          timestampMs: 4000,
+          sourcePackage: 'HDFCBK',
+          textSnippet: 'Rs.450.00 debited from A/c **1234',
+          outcome: 'queued',
+        },
+        {
+          timestampMs: 3000,
+          sourcePackage: 'com.google.android.apps.messaging',
+          textSnippet: 'Your cashback offer is waiting',
+          outcome: 'ignored_unparsed',
+        },
+        {
+          timestampMs: 1000,
+          sourcePackage: 'com.google.android.apps.nbu.paisa.user',
+          textSnippet: 'Paid ₹250.00 to Swiggy',
+          outcome: 'duplicate',
+        },
+      ]
+    );
+
+    expect(merged).toHaveLength(4);
+    expect(merged[0]).toMatchObject({
+      timestampMs: 4000,
+      sourcePackage: 'HDFCBK',
+      nativeDecision: null,
+      jsOutcome: 'queued',
+    });
+    expect(merged[1]).toMatchObject({
+      timestampMs: 3000,
+      sourcePackage: 'com.google.android.apps.messaging',
+      nativeDecision: 'staged',
+      jsOutcome: 'ignored_unparsed',
+    });
+    expect(merged[2]).toMatchObject({
+      timestampMs: 2000,
+      sourcePackage: 'com.oneplus.mms',
+      nativeDecision: 'ignored_package_not_allowed',
+      jsOutcome: null,
+    });
+    expect(merged[3]).toMatchObject({
+      timestampMs: 1000,
+      sourcePackage: 'com.google.android.apps.nbu.paisa.user',
+      nativeDecision: 'staged',
+      jsOutcome: 'duplicate',
+    });
   });
 });
 

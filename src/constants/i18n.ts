@@ -295,6 +295,17 @@ export const ENGLISH_STRINGS = {
   'capture.addPkgButton': 'Add',
   'capture.unavailableTitle': 'Requires Android Dev / APK Build',
   'capture.unavailableBody': 'Native notification listener access is unavailable inside Expo Go and non-Android runtimes. Build a development or EAS APK build to enable auto-capture.',
+  'capture.diagnosticsTitle': 'Capture Diagnostics',
+  'capture.diagnosticsRefresh': 'Refresh',
+  'capture.serviceBoundLabel': 'Service Bound:',
+  'capture.serviceConnected': 'Connected',
+  'capture.serviceNotBound': 'Not Bound (Toggle Notification Access OFF/ON)',
+  'capture.diagnosticsEmpty': 'No notifications seen yet. Trigger or receive an alert, then tap Refresh.',
+  'capture.allowAppButton': '+ Allow App',
+  'capture.allowedAppDone': 'Allowed',
+  'capture.kotlinDecisionLabel': 'Listener: {decision}',
+  'capture.jsOutcomeLabel': 'Parser: {outcome}',
+  'capture.jsPendingFlush': 'pending flush',
 } as const;
 
 export type TranslationKey = keyof typeof ENGLISH_STRINGS;
@@ -563,6 +574,17 @@ const HINDI_STRINGS: Record<TranslationKey, string> = {
   'capture.addPkgButton': 'जोड़ें',
   'capture.unavailableTitle': 'Android Dev / APK बिल्ड आवश्यक है',
   'capture.unavailableBody': 'Expo Go और गैर-Android प्लेटफॉर्म पर नोटिफिकेशन लिसनर उपलब्ध नहीं है। ऑटो-कैप्चर के लिए डेवलपमेंट या EAS APK बिल्ड उपयोग करें।',
+  'capture.diagnosticsTitle': 'कैप्चर डायग्नोस्टिक्स',
+  'capture.diagnosticsRefresh': 'रीफ्रेश',
+  'capture.serviceBoundLabel': 'सर्विस बाउंड:',
+  'capture.serviceConnected': 'कनेक्टेड',
+  'capture.serviceNotBound': 'बाउंड नहीं (नोटिफिकेशन एक्सेस बंद/चालू करें)',
+  'capture.diagnosticsEmpty': 'अभी कोई नोटिफिकेशन नहीं दिखा। अलर्ट आने पर रीफ्रेश दबाएं।',
+  'capture.allowAppButton': '+ ऐप जोड़ें',
+  'capture.allowedAppDone': 'अनुमत',
+  'capture.kotlinDecisionLabel': 'लिसनर: {decision}',
+  'capture.jsOutcomeLabel': 'पार्सर: {outcome}',
+  'capture.jsPendingFlush': 'फ्लश लंबित',
 };
 
 const SPANISH_STRINGS: Record<TranslationKey, string> = {
@@ -828,6 +850,17 @@ const SPANISH_STRINGS: Record<TranslationKey, string> = {
   'capture.addPkgButton': 'Añadir',
   'capture.unavailableTitle': 'Requiere compilación Android Dev / APK',
   'capture.unavailableBody': 'El acceso nativo a notificaciones no está disponible en Expo Go ni fuera de Android. Compila un APK de desarrollo o EAS para activarlo.',
+  'capture.diagnosticsTitle': 'Diagnóstico de captura',
+  'capture.diagnosticsRefresh': 'Actualizar',
+  'capture.serviceBoundLabel': 'Servicio vinculado:',
+  'capture.serviceConnected': 'Conectado',
+  'capture.serviceNotBound': 'No vinculado (Apaga/enciende el acceso a notificaciones)',
+  'capture.diagnosticsEmpty': 'Aún no se vieron notificaciones. Recibe una alerta y pulsa Actualizar.',
+  'capture.allowAppButton': '+ Permitir app',
+  'capture.allowedAppDone': 'Permitida',
+  'capture.kotlinDecisionLabel': 'Listener: {decision}',
+  'capture.jsOutcomeLabel': 'Parser: {outcome}',
+  'capture.jsPendingFlush': 'pendiente',
 };
 
 const GERMAN_STRINGS: Record<TranslationKey, string> = {
@@ -1093,6 +1126,17 @@ const GERMAN_STRINGS: Record<TranslationKey, string> = {
   'capture.addPkgButton': 'Hinzufügen',
   'capture.unavailableTitle': 'Android Dev- / APK-Build erforderlich',
   'capture.unavailableBody': 'Der native Benachrichtigungsdienst ist in Expo Go und außerhalb von Android nicht verfügbar. Nutze einen Development- oder EAS-APK-Build.',
+  'capture.diagnosticsTitle': 'Erfassungsdiagnose',
+  'capture.diagnosticsRefresh': 'Aktualisieren',
+  'capture.serviceBoundLabel': 'Dienststatus:',
+  'capture.serviceConnected': 'Verbunden',
+  'capture.serviceNotBound': 'Nicht gebunden (Benachrichtigungszugriff AUS/EIN)',
+  'capture.diagnosticsEmpty': 'Noch keine Benachrichtigungen gesehen. Nach Hinweis auf Aktualisieren tippen.',
+  'capture.allowAppButton': '+ App erlauben',
+  'capture.allowedAppDone': 'Erlaubt',
+  'capture.kotlinDecisionLabel': 'Listener: {decision}',
+  'capture.jsOutcomeLabel': 'Parser: {outcome}',
+  'capture.jsPendingFlush': 'ausstehend',
 };
 
 const RUSSIAN_STRINGS: Record<TranslationKey, string> = {
@@ -1358,6 +1402,17 @@ const RUSSIAN_STRINGS: Record<TranslationKey, string> = {
   'capture.addPkgButton': 'Добавить',
   'capture.unavailableTitle': 'Требуется сборка Android Dev / APK',
   'capture.unavailableBody': 'Системный перехват уведомлений недоступен в Expo Go и вне Android. Соберите dev-клиент или APK через EAS.',
+  'capture.diagnosticsTitle': 'Диагностика захвата',
+  'capture.diagnosticsRefresh': 'Обновить',
+  'capture.serviceBoundLabel': 'Служба:',
+  'capture.serviceConnected': 'Подключена',
+  'capture.serviceNotBound': 'Не связана (Выкл/Вкл доступ к уведомлениям)',
+  'capture.diagnosticsEmpty': 'Уведомлений пока не зафиксировано. Нажмите «Обновить» после алерта.',
+  'capture.allowAppButton': '+ Разрешить',
+  'capture.allowedAppDone': 'Разрешено',
+  'capture.kotlinDecisionLabel': 'Служба: {decision}',
+  'capture.jsOutcomeLabel': 'Парсер: {outcome}',
+  'capture.jsPendingFlush': 'в очереди',
 };
 
 const FRENCH_STRINGS: Record<TranslationKey, string> = {
@@ -1623,6 +1678,17 @@ const FRENCH_STRINGS: Record<TranslationKey, string> = {
   'capture.addPkgButton': 'Ajouter',
   'capture.unavailableTitle': 'Build Android Dev / APK requis',
   'capture.unavailableBody': 'L’écoute native des notifications est indisponible dans Expo Go et hors Android. Créez un build de développement ou EAS APK.',
+  'capture.diagnosticsTitle': 'Diagnostics de capture',
+  'capture.diagnosticsRefresh': 'Actualiser',
+  'capture.serviceBoundLabel': 'Service lié :',
+  'capture.serviceConnected': 'Connecté',
+  'capture.serviceNotBound': 'Non lié (Désactivez/réactivez l’accès aux notifications)',
+  'capture.diagnosticsEmpty': 'Aucune notification vue. Recevez une alerte puis touchez Actualiser.',
+  'capture.allowAppButton': '+ Autoriser',
+  'capture.allowedAppDone': 'Autorisée',
+  'capture.kotlinDecisionLabel': 'Écoute : {decision}',
+  'capture.jsOutcomeLabel': 'Analyseur : {outcome}',
+  'capture.jsPendingFlush': 'en attente',
 };
 
 export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> = {

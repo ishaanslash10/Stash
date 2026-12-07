@@ -15,6 +15,44 @@ export interface StagedNativeNotification {
   timestampMs?: number;
 }
 
+export type NativeCaptureDecision =
+  | 'staged'
+  | 'ignored_disabled'
+  | 'ignored_package_not_allowed'
+  | 'ignored_ongoing_or_group';
+
+export interface NativeCaptureDiagnosticEntry {
+  timestampMs: number;
+  sourcePackage: string;
+  title?: string | null;
+  textSnippet: string;
+  decision: NativeCaptureDecision;
+}
+
+export interface NativeCaptureDiagnostics {
+  serviceConnected: boolean;
+  recentNotifications: NativeCaptureDiagnosticEntry[];
+}
+
+export type JsIngestDiagnosticOutcome = 'queued' | 'duplicate' | 'ignored_unparsed';
+
+export interface JsIngestDiagnosticEntry {
+  timestampMs: number;
+  sourcePackage: string;
+  textSnippet: string;
+  outcome: JsIngestDiagnosticOutcome;
+}
+
+export interface MergedCaptureDiagnosticRow {
+  id: string;
+  timestampMs: number;
+  sourcePackage: string;
+  title?: string | null;
+  textSnippet: string;
+  nativeDecision: NativeCaptureDecision | null;
+  jsOutcome: JsIngestDiagnosticOutcome | null;
+}
+
 type StashNotificationEvents = {
   onNotificationCaptured: (payload: StagedNativeNotification) => void;
 };
@@ -25,6 +63,7 @@ type StashNotificationNativeModule = EventEmitter<StashNotificationEvents> & {
   syncCaptureConfig(enabled: boolean, allowedPackages: string[]): Promise<void>;
   peekStagedNotifications(): Promise<StagedNativeNotification[]>;
   acknowledgeStagedNotifications(eventIds: string[]): Promise<number>;
+  getCaptureDiagnostics(): Promise<NativeCaptureDiagnostics>;
 };
 
 const MODULE_NAME = 'StashNotificationListener';
@@ -81,6 +120,121 @@ export async function acknowledgeStagedNotifications(eventIds: string[]): Promis
   const nativeModule = getNativeModule();
   if (!nativeModule || eventIds.length === 0) return 0;
   return nativeModule.acknowledgeStagedNotifications(eventIds);
+}
+
+const MAX_DIAGNOSTIC_SNIPPET_LENGTH = 120;
+
+const VALID_NATIVE_DECISIONS = new Set<NativeCaptureDecision>([
+  'staged',
+  'ignored_disabled',
+  'ignored_package_not_allowed',
+  'ignored_ongoing_or_group',
+]);
+
+/** Normalizes and truncates notification copy identically to Kotlin's diagnostic snippet builder. */
+export function formatDiagnosticTextSnippet(text: string, fallbackTitle?: string): string {
+  const raw = text.trim() || fallbackTitle?.trim() || '';
+  const normalized = raw.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= MAX_DIAGNOSTIC_SNIPPET_LENGTH) {
+    return normalized;
+  }
+  return `${normalized.slice(0, MAX_DIAGNOSTIC_SNIPPET_LENGTH - 3)}...`;
+}
+
+function normalizeNativeDecision(raw: unknown): NativeCaptureDecision {
+  if (typeof raw === 'string' && VALID_NATIVE_DECISIONS.has(raw as NativeCaptureDecision)) {
+    return raw as NativeCaptureDecision;
+  }
+  return 'ignored_disabled';
+}
+
+export async function getCaptureDiagnostics(): Promise<NativeCaptureDiagnostics> {
+  const nativeModule = getNativeModule();
+  if (!nativeModule || typeof nativeModule.getCaptureDiagnostics !== 'function') {
+    return { serviceConnected: false, recentNotifications: [] };
+  }
+  try {
+    const raw = await nativeModule.getCaptureDiagnostics();
+    const recentNotifications: NativeCaptureDiagnosticEntry[] = Array.isArray(raw?.recentNotifications)
+      ? raw.recentNotifications.slice(0, 5).map((entry) => ({
+          timestampMs:
+            typeof entry?.timestampMs === 'number' && Number.isFinite(entry.timestampMs)
+              ? entry.timestampMs
+              : Date.now(),
+          sourcePackage: typeof entry?.sourcePackage === 'string' ? entry.sourcePackage : '',
+          title: typeof entry?.title === 'string' && entry.title.trim() ? entry.title : null,
+          textSnippet: typeof entry?.textSnippet === 'string' ? entry.textSnippet : '',
+          decision: normalizeNativeDecision(entry?.decision),
+        }))
+      : [];
+    return {
+      serviceConnected: Boolean(raw?.serviceConnected),
+      recentNotifications,
+    };
+  } catch {
+    return { serviceConnected: false, recentNotifications: [] };
+  }
+}
+
+/**
+ * Correlates the last 5 native Kotlin notification decisions with JS parser outcomes
+ * so staged alerts rejected by Layer A or unallowlisted packages are surfaced cleanly.
+ */
+export function mergeCaptureDiagnostics(
+  nativeNotifications: readonly NativeCaptureDiagnosticEntry[],
+  jsOutcomes: readonly JsIngestDiagnosticEntry[]
+): MergedCaptureDiagnosticRow[] {
+  const usedJsIndices = new Set<number>();
+  const rows: MergedCaptureDiagnosticRow[] = [];
+
+  nativeNotifications.forEach((entry, index) => {
+    let matchedJs: JsIngestDiagnosticEntry | null = null;
+    if (entry.decision === 'staged') {
+      let matchIdx = jsOutcomes.findIndex(
+        (js, idx) =>
+          !usedJsIndices.has(idx) &&
+          js.sourcePackage === entry.sourcePackage &&
+          js.timestampMs === entry.timestampMs
+      );
+      if (matchIdx < 0) {
+        matchIdx = jsOutcomes.findIndex(
+          (js, idx) =>
+            !usedJsIndices.has(idx) &&
+            js.sourcePackage === entry.sourcePackage &&
+            js.textSnippet === entry.textSnippet
+        );
+      }
+      if (matchIdx >= 0) {
+        usedJsIndices.add(matchIdx);
+        matchedJs = jsOutcomes[matchIdx];
+      }
+    }
+
+    rows.push({
+      id: `native-${index}-${entry.timestampMs}-${entry.sourcePackage}`,
+      timestampMs: entry.timestampMs,
+      sourcePackage: entry.sourcePackage,
+      title: entry.title ?? null,
+      textSnippet: entry.textSnippet,
+      nativeDecision: entry.decision,
+      jsOutcome: matchedJs?.outcome ?? null,
+    });
+  });
+
+  jsOutcomes.forEach((js, index) => {
+    if (usedJsIndices.has(index)) return;
+    rows.push({
+      id: `js-${index}-${js.timestampMs}-${js.sourcePackage}`,
+      timestampMs: js.timestampMs,
+      sourcePackage: js.sourcePackage,
+      title: null,
+      textSnippet: js.textSnippet,
+      nativeDecision: null,
+      jsOutcome: js.outcome,
+    });
+  });
+
+  return rows.sort((a, b) => b.timestampMs - a.timestampMs);
 }
 
 /**

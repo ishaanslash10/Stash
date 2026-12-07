@@ -14,35 +14,90 @@ import android.service.notification.StatusBarNotification
 class StashNotificationListenerService : NotificationListenerService() {
   private val mainHandler = Handler(Looper.getMainLooper())
 
+  override fun onListenerConnected() {
+    super.onListenerConnected()
+    StashNotificationStorage.setServiceConnected(true)
+  }
+
+  override fun onListenerDisconnected() {
+    super.onListenerDisconnected()
+    StashNotificationStorage.setServiceConnected(false)
+  }
+
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
+    StashNotificationStorage.setServiceConnected(true)
     if (sbn == null) return
 
     val pkg = sbn.packageName?.trim().orEmpty()
     if (pkg.isEmpty() || pkg == applicationContext.packageName) return
 
     val notification = sbn.notification ?: return
-    if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
-    if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-
     val ctx = applicationContext
-    if (!StashNotificationStorage.isEnabled(ctx)) return
-    val allowedPackages = StashNotificationStorage.getAllowedPackages(ctx)
-    if (!allowedPackages.contains(pkg)) return
-
-    val extras = notification.extras ?: return
-    val title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-      ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-
-    val combinedText = extractFullNotificationText(extras)
-    if (combinedText.isEmpty()) return
-
     val timestampMs = if (sbn.postTime > 0L) sbn.postTime else System.currentTimeMillis()
+    val extras = notification.extras
+    val title = extractTitle(extras)
+    val combinedText = if (extras != null) extractFullNotificationText(extras) else ""
+    val tickerText = notification.tickerText?.toString()?.trim().orEmpty()
+    val textSnippet = StashNotificationStorage.buildTextSnippet(
+      combinedText.ifEmpty { title ?: tickerText }
+    )
+
+    val isOngoingOrGroup =
+      (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
+      (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+    if (isOngoingOrGroup) {
+      StashNotificationStorage.recordDiagnosticNotification(
+        context = ctx,
+        timestampMs = timestampMs,
+        sourcePackage = pkg,
+        title = title,
+        textSnippet = textSnippet,
+        decision = StashNotificationStorage.DECISION_IGNORED_ONGOING_OR_GROUP
+      )
+      return
+    }
+
+    if (!StashNotificationStorage.isEnabled(ctx)) {
+      StashNotificationStorage.recordDiagnosticNotification(
+        context = ctx,
+        timestampMs = timestampMs,
+        sourcePackage = pkg,
+        title = title,
+        textSnippet = textSnippet,
+        decision = StashNotificationStorage.DECISION_IGNORED_DISABLED
+      )
+      return
+    }
+
+    val allowedPackages = StashNotificationStorage.getAllowedPackages(ctx)
+    if (!allowedPackages.contains(pkg)) {
+      StashNotificationStorage.recordDiagnosticNotification(
+        context = ctx,
+        timestampMs = timestampMs,
+        sourcePackage = pkg,
+        title = title,
+        textSnippet = textSnippet,
+        decision = StashNotificationStorage.DECISION_IGNORED_PACKAGE_NOT_ALLOWED
+      )
+      return
+    }
+
+    if (extras == null || combinedText.isEmpty()) return
+
     val stagedEvent = StashNotificationStorage.appendStagedNotification(
       context = ctx,
       sourcePackage = pkg,
       title = title,
       text = combinedText,
       timestampMs = timestampMs
+    )
+    StashNotificationStorage.recordDiagnosticNotification(
+      context = ctx,
+      timestampMs = timestampMs,
+      sourcePackage = pkg,
+      title = title,
+      textSnippet = textSnippet,
+      decision = StashNotificationStorage.DECISION_STAGED
     )
 
     mainHandler.post {
@@ -52,6 +107,12 @@ class StashNotificationListenerService : NotificationListenerService() {
         // Event stays safely staged in SharedPreferences for next foreground drain
       }
     }
+  }
+
+  private fun extractTitle(extras: android.os.Bundle?): String? {
+    if (extras == null) return null
+    return extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+      ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
   }
 
   private fun extractFullNotificationText(extras: android.os.Bundle): String {

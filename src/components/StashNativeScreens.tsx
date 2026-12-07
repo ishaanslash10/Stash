@@ -1,10 +1,15 @@
-import React, { ReactNode, useRef, useState } from 'react';
+import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
 import { getLanguageConfig, SUPPORTED_LANGUAGES, TranslationKey, TranslationParams } from '@/constants/i18n';
 import { CAPTURE_SOURCE_PRESETS, normalizePackageList } from '@/constants/notificationSources';
+import {
+  JsIngestDiagnosticOutcome,
+  mergeCaptureDiagnostics,
+  NativeCaptureDecision,
+} from '@/application/nativeNotificationBridge';
 import { getFloatingNavBottomOffset, MaxContentWidth } from '@/constants/theme';
 import { enableAndroidLayoutAnimation, triggerEaseInOutLayout } from '@/utils/animations';
 import { ScalePressable } from '@/components/ScalePressable';
@@ -412,6 +417,9 @@ export function SettingsScreen() {
     notificationPermissionGranted,
     autoCaptureEnabled,
     allowedCapturePackages,
+    captureDiagnostics,
+    recentJsIngestOutcomes,
+    refreshCaptureDiagnostics,
     openNotificationSettings,
     setAutoCaptureEnabled,
     setAllowedCapturePackages,
@@ -421,6 +429,13 @@ export function SettingsScreen() {
   const [customAlertText, setCustomAlertText] = useState('');
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
   const [simBusy, setSimBusy] = useState(false);
+  const [diagRefreshing, setDiagRefreshing] = useState(false);
+
+  useEffect(() => {
+    if (nativeCaptureSupported) {
+      void refreshCaptureDiagnostics().catch(() => undefined);
+    }
+  }, [nativeCaptureSupported, refreshCaptureDiagnostics]);
 
   const activeAccountsCount = accounts.filter((a) => !a.isArchived).length;
   const rows = [
@@ -453,6 +468,33 @@ export function SettingsScreen() {
       Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
     }
   };
+
+  const handleAllowAppFromDiagnostic = async (packageName: string) => {
+    const trimmed = packageName.trim();
+    if (!trimmed) return;
+    try {
+      await setAllowedCapturePackages(normalizePackageList([...allowedCapturePackages, trimmed]));
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
+    }
+  };
+
+  const handleRefreshDiagnostics = async () => {
+    if (diagRefreshing) return;
+    try {
+      setDiagRefreshing(true);
+      await refreshCaptureDiagnostics();
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'));
+    } finally {
+      setDiagRefreshing(false);
+    }
+  };
+
+  const diagnosticRows = mergeCaptureDiagnostics(
+    captureDiagnostics.recentNotifications,
+    recentJsIngestOutcomes
+  );
 
   const handleToggleAutoCapture = async () => {
     try {
@@ -624,6 +666,128 @@ export function SettingsScreen() {
                   {t('capture.addPkgButton')}
                 </Text>
               </TouchableOpacity>
+            </View>
+
+            {/* Capture Diagnostics */}
+            <View style={s.diagContainer}>
+              <View style={s.diagHeaderRow}>
+                <Text style={s.diagTitle}>{t('capture.diagnosticsTitle')}</Text>
+                <TouchableOpacity
+                  disabled={diagRefreshing}
+                  onPress={() => void handleRefreshDiagnostics()}
+                  style={[s.diagRefreshBtn, diagRefreshing && s.simButtonDisabled]}
+                >
+                  <Text style={s.diagRefreshText}>{t('capture.diagnosticsRefresh')}</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View
+                style={[
+                  s.diagServiceBox,
+                  captureDiagnostics.serviceConnected ? s.diagServiceBoxOn : s.diagServiceBoxOff,
+                ]}
+              >
+                <Text style={s.diagServiceLabel}>{t('capture.serviceBoundLabel')}</Text>
+                <Text
+                  style={[
+                    s.diagServiceValue,
+                    captureDiagnostics.serviceConnected ? s.diagServiceValueOn : s.diagServiceValueOff,
+                  ]}
+                >
+                  {t(
+                    captureDiagnostics.serviceConnected
+                      ? 'capture.serviceConnected'
+                      : 'capture.serviceNotBound'
+                  )}
+                </Text>
+              </View>
+
+              {diagnosticRows.length === 0 ? (
+                <Text style={s.diagEmpty}>{t('capture.diagnosticsEmpty')}</Text>
+              ) : (
+                <View style={s.diagList}>
+                  {diagnosticRows.map((row) => {
+                    const displaySnippet =
+                      row.title && row.textSnippet && !row.textSnippet.startsWith(row.title)
+                        ? `${row.title}: ${row.textSnippet}`
+                        : row.textSnippet || row.title || '';
+                    const showAllowBtn =
+                      row.nativeDecision === 'ignored_package_not_allowed' &&
+                      Boolean(row.sourcePackage);
+                    const alreadyAllowed =
+                      showAllowBtn && allowedCapturePackages.includes(row.sourcePackage);
+
+                    return (
+                      <View key={row.id} style={s.diagRow}>
+                        <View style={s.diagRowTop}>
+                          <Text
+                            numberOfLines={1}
+                            ellipsizeMode="middle"
+                            style={s.diagPkg}
+                          >
+                            {row.sourcePackage || 'unknown'}
+                          </Text>
+                          <Text style={s.diagTime}>{formatDiagnosticTime(row.timestampMs)}</Text>
+                        </View>
+
+                        {displaySnippet ? (
+                          <Text numberOfLines={2} style={s.diagSnippet}>
+                            {displaySnippet}
+                          </Text>
+                        ) : null}
+
+                        <View style={s.diagMetaRow}>
+                          <View style={s.diagBadges}>
+                            {row.nativeDecision ? (
+                              <View style={[s.diagPill, getNativeDecisionPillStyle(row.nativeDecision)]}>
+                                <Text
+                                  style={[
+                                    s.diagPillText,
+                                    getNativeDecisionTextStyle(row.nativeDecision),
+                                  ]}
+                                >
+                                  {t('capture.kotlinDecisionLabel', { decision: row.nativeDecision })}
+                                </Text>
+                              </View>
+                            ) : null}
+
+                            {row.jsOutcome ? (
+                              <View style={[s.diagPill, getJsOutcomePillStyle(row.jsOutcome)]}>
+                                <Text style={[s.diagPillText, getJsOutcomeTextStyle(row.jsOutcome)]}>
+                                  {t('capture.jsOutcomeLabel', { outcome: row.jsOutcome })}
+                                </Text>
+                              </View>
+                            ) : row.nativeDecision === 'staged' ? (
+                              <View style={s.diagPillMuted}>
+                                <Text style={s.diagPillTextMuted}>
+                                  {t('capture.jsOutcomeLabel', {
+                                    outcome: t('capture.jsPendingFlush'),
+                                  })}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+
+                          {showAllowBtn ? (
+                            alreadyAllowed ? (
+                              <View style={s.diagAllowedPill}>
+                                <Text style={s.diagAllowedPillText}>{t('capture.allowedAppDone')}</Text>
+                              </View>
+                            ) : (
+                              <TouchableOpacity
+                                onPress={() => void handleAllowAppFromDiagnostic(row.sourcePackage)}
+                                style={s.diagAllowBtn}
+                              >
+                                <Text style={s.diagAllowBtnText}>{t('capture.allowAppButton')}</Text>
+                              </TouchableOpacity>
+                            )
+                          ) : null}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
             </View>
           </>
         )}
@@ -824,6 +988,38 @@ export function CurrencyScreen() {
 
 function localDate(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 
+function formatDiagnosticTime(timestampMs: number): string {
+  const d = new Date(timestampMs);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+function getNativeDecisionPillStyle(decision: NativeCaptureDecision) {
+  if (decision === 'staged') return s.diagPillLime;
+  if (decision === 'ignored_package_not_allowed') return s.diagPillAmber;
+  if (decision === 'ignored_disabled') return s.diagPillDanger;
+  return s.diagPillMuted;
+}
+
+function getNativeDecisionTextStyle(decision: NativeCaptureDecision) {
+  if (decision === 'staged') return s.diagPillTextLime;
+  if (decision === 'ignored_package_not_allowed') return s.diagPillTextAmber;
+  if (decision === 'ignored_disabled') return s.diagPillTextDanger;
+  return s.diagPillTextMuted;
+}
+
+function getJsOutcomePillStyle(outcome: JsIngestDiagnosticOutcome) {
+  if (outcome === 'queued') return s.diagPillLime;
+  if (outcome === 'duplicate') return s.diagPillAmber;
+  return s.diagPillDanger;
+}
+
+function getJsOutcomeTextStyle(outcome: JsIngestDiagnosticOutcome) {
+  if (outcome === 'queued') return s.diagPillTextLime;
+  if (outcome === 'duplicate') return s.diagPillTextAmber;
+  return s.diagPillTextDanger;
+}
+
 const s=StyleSheet.create({
  screen:{flex:1,backgroundColor:dark},canvas:{flex:1,width:'100%',maxWidth:MaxContentWidth,alignSelf:'center',position:'relative'},pageScroll:{flex:1},content:{width:'100%',maxWidth:MaxContentWidth,alignSelf:'center',paddingHorizontal:23,paddingBottom:140},
  nav:{position:'absolute',alignSelf:'center',width:'88.3%',maxWidth:347,height:50,borderRadius:30,backgroundColor:card,flexDirection:'row',alignItems:'center',justifyContent:'space-around'},navItem:{minWidth:63,paddingHorizontal:2,alignItems:'center',gap:2},navLabel:{fontSize:8},navActive:{fontFamily:FontFamily.bold,color:'#fff'},navInactive:{fontFamily:FontFamily.medium,color:muted},
@@ -837,6 +1033,7 @@ const s=StyleSheet.create({
  currencyChoices:{marginTop:32,gap:18},currencyChoiceOn:{minHeight:96,borderRadius:15,paddingHorizontal:22,paddingVertical:18,flexDirection:'row',alignItems:'center',gap:16,backgroundColor:lime},currencyChoiceOff:{minHeight:96,borderRadius:15,paddingHorizontal:22,paddingVertical:18,flexDirection:'row',alignItems:'center',gap:16,backgroundColor:card},currencyBadge:{width:52,height:52,borderRadius:14,backgroundColor:'transparent',alignItems:'center',justifyContent:'center'},currencyBadgeText:{fontSize:24,fontFamily:FontFamily.extraBold},currencyBadgeTextOn:{color:card},currencyBadgeTextOff:{color:lime},currencyTitleOn:{fontSize:18,fontFamily:FontFamily.bold,color:card},currencyTitleOff:{fontSize:18,fontFamily:FontFamily.bold,color:'#fff'},currencyPreviewOn:{marginTop:4,fontSize:13,fontFamily:FontFamily.semiBold,color:card},currencyPreviewOff:{marginTop:4,fontSize:13,fontFamily:FontFamily.medium,color:muted},
  simCard:{marginTop:22,borderRadius:18,backgroundColor:card,padding:16,borderWidth:1,borderColor:divider,gap:12},simHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10},simTitle:{fontSize:16,fontFamily:FontFamily.bold,color:'#fff'},simSub:{marginTop:2,fontSize:10,fontFamily:FontFamily.bold,color:muted},simPendingPill:{borderRadius:9999,borderWidth:1,borderColor:lime,paddingHorizontal:10,paddingVertical:5,backgroundColor:dark},simPendingPillText:{fontSize:11,fontFamily:FontFamily.bold,color:lime},simPresetGrid:{flexDirection:'row',flexWrap:'wrap',gap:8},simPresetChip:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:8},simPresetText:{fontSize:12,fontFamily:FontFamily.bold,color:lime},simInput:{minHeight:58,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:10,color:'#fff',fontFamily:FontFamily.medium,fontSize:13,textAlignVertical:'top'},simButton:{height:42,borderRadius:21,backgroundColor:lime,alignItems:'center',justifyContent:'center',paddingHorizontal:16},simButtonDisabled:{opacity:0.45},simButtonText:{fontSize:14,fontFamily:FontFamily.extraBold,color:card},simFeedback:{fontSize:12,fontFamily:FontFamily.medium,color:lime},
  captureStatusPill:{borderRadius:9999,paddingHorizontal:10,paddingVertical:5,borderWidth:1,maxWidth:'48%'},captureStatusOn:{backgroundColor:'rgba(197, 242, 119, 0.14)',borderColor:lime},captureStatusOff:{backgroundColor:dark,borderColor:'#ff7474'},captureStatusText:{fontSize:11,fontFamily:FontFamily.bold},captureStatusTextOn:{color:lime},captureStatusTextOff:{color:'#ff7474'},captureFallbackBox:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,padding:12,gap:4},captureFallbackTitle:{fontSize:13,fontFamily:FontFamily.bold,color:'#fff'},captureFallbackBody:{fontSize:12,fontFamily:FontFamily.regular,color:muted,lineHeight:17},captureAccessBtn:{height:40,borderRadius:20,backgroundColor:lime,alignItems:'center',justifyContent:'center',paddingHorizontal:14},captureAccessBtnText:{fontSize:13,fontFamily:FontFamily.extraBold,color:card},captureToggleRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,paddingVertical:10},captureToggleTitle:{fontSize:14,fontFamily:FontFamily.bold,color:'#fff'},captureToggleHint:{marginTop:2,fontSize:11,fontFamily:FontFamily.regular,color:muted},captureAppsLabel:{fontSize:12,fontFamily:FontFamily.bold,color:muted},captureAppChip:{borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:11,paddingVertical:7},captureAppChipOn:{backgroundColor:lime,borderColor:lime},captureAppText:{fontSize:12,fontFamily:FontFamily.bold,color:'#fff'},captureAppTextOn:{color:card},captureCustomRow:{flexDirection:'row',alignItems:'center',gap:8},captureCustomInput:{flex:1,minWidth:0,height:42,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:divider,paddingHorizontal:12,color:'#fff',fontFamily:FontFamily.medium,fontSize:12},captureAddBtn:{height:42,borderRadius:12,backgroundColor:dark,borderWidth:1,borderColor:lime,paddingHorizontal:14,alignItems:'center',justifyContent:'center'},captureAddBtnText:{fontSize:12,fontFamily:FontFamily.bold,color:lime},
+ diagContainer:{marginTop:4,paddingTop:12,borderTopWidth:1,borderTopColor:divider,gap:8},diagHeaderRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},diagTitle:{fontSize:12,fontFamily:FontFamily.bold,color:muted},diagRefreshBtn:{borderRadius:9999,borderWidth:1,borderColor:divider,backgroundColor:dark,paddingHorizontal:10,paddingVertical:4},diagRefreshText:{fontSize:11,fontFamily:FontFamily.bold,color:lime},diagServiceBox:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6,borderRadius:10,borderWidth:1,paddingHorizontal:10,paddingVertical:8},diagServiceBoxOn:{backgroundColor:'rgba(197, 242, 119, 0.10)',borderColor:lime},diagServiceBoxOff:{backgroundColor:dark,borderColor:'#ff7474'},diagServiceLabel:{fontSize:11,fontFamily:FontFamily.bold,color:'#fff'},diagServiceValue:{fontSize:11,fontFamily:FontFamily.bold,flexShrink:1},diagServiceValueOn:{color:lime},diagServiceValueOff:{color:'#ff7474'},diagEmpty:{fontSize:11,fontFamily:FontFamily.regular,color:muted,lineHeight:16},diagList:{gap:8},diagRow:{borderRadius:10,backgroundColor:dark,borderWidth:1,borderColor:divider,padding:10,gap:5},diagRowTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},diagPkg:{flex:1,minWidth:0,fontSize:11,fontFamily:FontFamily.bold,color:'#fff'},diagTime:{fontSize:10,fontFamily:FontFamily.medium,color:muted},diagSnippet:{fontSize:11,fontFamily:FontFamily.regular,color:muted,lineHeight:15},diagMetaRow:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6,marginTop:2},diagBadges:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6,flex:1,minWidth:0},diagPill:{borderRadius:6,borderWidth:1,paddingHorizontal:7,paddingVertical:3},diagPillLime:{borderColor:lime,backgroundColor:'rgba(197, 242, 119, 0.12)'},diagPillAmber:{borderColor:'#f6c453',backgroundColor:'rgba(246, 196, 83, 0.12)'},diagPillDanger:{borderColor:'#ff7474',backgroundColor:'rgba(255, 116, 116, 0.12)'},diagPillMuted:{borderRadius:6,borderWidth:1,borderColor:divider,backgroundColor:card,paddingHorizontal:7,paddingVertical:3},diagPillText:{fontSize:10,fontFamily:FontFamily.bold},diagPillTextLime:{color:lime},diagPillTextAmber:{color:'#f6c453'},diagPillTextDanger:{color:'#ff7474'},diagPillTextMuted:{fontSize:10,fontFamily:FontFamily.bold,color:muted},diagAllowBtn:{borderRadius:8,borderWidth:1,borderColor:lime,backgroundColor:'rgba(197, 242, 119, 0.14)',paddingHorizontal:9,paddingVertical:4},diagAllowBtnText:{fontSize:10,fontFamily:FontFamily.extraBold,color:lime},diagAllowedPill:{borderRadius:8,borderWidth:1,borderColor:divider,backgroundColor:card,paddingHorizontal:8,paddingVertical:4},diagAllowedPillText:{fontSize:10,fontFamily:FontFamily.bold,color:lime},
 });
 
 export function TransactionRoute() { const params=useLocalSearchParams<{type?:string;accountId?:string}>(); return <AddTransactionScreen mode={params.type==='INCOME'?'income':params.type==='EXPENSE'?'expense':'transaction'} initialAccountId={params.accountId}/>; }
