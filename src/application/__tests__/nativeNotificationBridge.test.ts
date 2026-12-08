@@ -19,6 +19,7 @@ import {
   mergeCaptureDiagnostics,
   openNotificationListenerSettings,
   peekStagedNotifications,
+  setNativeDiagnosticsEnabled,
   StagedNativeNotification,
   subscribeToCapturedNotifications,
   subscribeToShareIntents,
@@ -144,6 +145,7 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
     expect(await isNotificationListenerPermissionGranted()).toBe(false);
     expect(await openNotificationListenerSettings()).toBe(false);
     await expect(syncNativeCaptureConfig(true, ['com.phonepe.app'])).resolves.toBeUndefined();
+    await expect(setNativeDiagnosticsEnabled(true)).resolves.toBeUndefined();
     expect(await peekStagedNotifications()).toEqual([]);
     expect(await acknowledgeStagedNotifications(['evt-1'])).toBe(0);
     expect(await getCaptureDiagnostics()).toEqual({
@@ -166,6 +168,7 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
       isPermissionGranted: jest.fn(async () => true),
       openNotificationListenerSettings: jest.fn(async () => true),
       syncCaptureConfig: jest.fn(async () => undefined),
+      setDiagnosticsEnabled: jest.fn(async () => undefined),
       peekStagedNotifications: jest.fn(async () => []),
       acknowledgeStagedNotifications: jest.fn(async (ids: string[]) => ids.length),
       getCaptureDiagnostics: jest.fn(async () => ({
@@ -227,6 +230,9 @@ describe('nativeNotificationBridge and two-phase staging flush', () => {
 
     await syncNativeCaptureConfig(false, ['com.phonepe.app']);
     expect(moduleStub.syncCaptureConfig).toHaveBeenCalledWith(false, ['com.phonepe.app']);
+
+    await setNativeDiagnosticsEnabled(true);
+    expect(moduleStub.setDiagnosticsEnabled).toHaveBeenCalledWith(true);
 
     const cb = jest.fn();
     const unsub = subscribeToCapturedNotifications(cb);
@@ -574,6 +580,37 @@ describe('withStashNotificationListener config plugin', () => {
         delete process.env.STASH_DISABLE_NOTIFICATION_LISTENER;
       } else {
         process.env.STASH_DISABLE_NOTIFICATION_LISTENER = prevFlag;
+      }
+    }
+  });
+});
+
+describe('SHOW_DEV_TOOLS build-time feature flag', () => {
+  it('enables dev tools strictly when EXPO_PUBLIC_SHOW_DEV_TOOLS === "true"', () => {
+    const prev = process.env.EXPO_PUBLIC_SHOW_DEV_TOOLS;
+    try {
+      delete process.env.EXPO_PUBLIC_SHOW_DEV_TOOLS;
+      jest.isolateModules(() => {
+        const { SHOW_DEV_TOOLS } = require('@/constants/featureFlags');
+        expect(SHOW_DEV_TOOLS).toBe(false);
+      });
+
+      process.env.EXPO_PUBLIC_SHOW_DEV_TOOLS = 'false';
+      jest.isolateModules(() => {
+        const { SHOW_DEV_TOOLS } = require('@/constants/featureFlags');
+        expect(SHOW_DEV_TOOLS).toBe(false);
+      });
+
+      process.env.EXPO_PUBLIC_SHOW_DEV_TOOLS = 'true';
+      jest.isolateModules(() => {
+        const { SHOW_DEV_TOOLS } = require('@/constants/featureFlags');
+        expect(SHOW_DEV_TOOLS).toBe(true);
+      });
+    } finally {
+      if (prev === undefined) {
+        delete process.env.EXPO_PUBLIC_SHOW_DEV_TOOLS;
+      } else {
+        process.env.EXPO_PUBLIC_SHOW_DEV_TOOLS = prev;
       }
     }
   });

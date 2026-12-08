@@ -71,6 +71,7 @@ type StashNotificationNativeModule = EventEmitter<StashNotificationEvents> & {
   isPermissionGranted(): Promise<boolean>;
   openNotificationListenerSettings(): Promise<boolean>;
   syncCaptureConfig(enabled: boolean, allowedPackages: string[]): Promise<void>;
+  setDiagnosticsEnabled?(enabled: boolean): Promise<void>;
   peekStagedNotifications(): Promise<StagedNativeNotification[]>;
   acknowledgeStagedNotifications(eventIds: string[]): Promise<number>;
   getCaptureDiagnostics(): Promise<NativeCaptureDiagnostics>;
@@ -119,6 +120,16 @@ export async function syncNativeCaptureConfig(
   const nativeModule = getNativeModule();
   if (!nativeModule) return;
   await nativeModule.syncCaptureConfig(enabled, allowedPackages);
+}
+
+export async function setNativeDiagnosticsEnabled(enabled: boolean): Promise<void> {
+  const nativeModule = getNativeModule();
+  if (!nativeModule || typeof nativeModule.setDiagnosticsEnabled !== 'function') return;
+  try {
+    await nativeModule.setDiagnosticsEnabled(enabled);
+  } catch {
+    // Ignore errors when native build predates setDiagnosticsEnabled
+  }
 }
 
 export async function peekStagedNotifications(): Promise<StagedNativeNotification[]> {

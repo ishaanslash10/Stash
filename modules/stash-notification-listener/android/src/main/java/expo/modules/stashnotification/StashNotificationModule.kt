@@ -83,6 +83,10 @@ class StashNotificationModule : Module() {
       StashNotificationStorage.syncConfig(context, enabled, allowedPackages)
     }
 
+    AsyncFunction("setDiagnosticsEnabled") { enabled: Boolean ->
+      StashNotificationStorage.setDiagnosticsEnabled(context, enabled)
+    }
+
     AsyncFunction("peekStagedNotifications") {
       StashNotificationStorage.peekStagedNotifications(context)
     }

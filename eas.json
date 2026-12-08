@@ -1,15 +1,21 @@
 {
   "build": {
-    "development": {
+    "preview": {
       "distribution": "internal",
       "android": {
-        "buildType": "apk",
-        "gradleCommand": ":app:assembleDebug"
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SHOW_DEV_TOOLS": "false"
       }
     },
-    "preview": {
+    "preview-dev": {
+      "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SHOW_DEV_TOOLS": "true"
       }
     },
     "production": {}

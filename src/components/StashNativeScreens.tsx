@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View 
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
+import { SHOW_DEV_TOOLS } from '@/constants/featureFlags';
 import { getLanguageConfig, SUPPORTED_LANGUAGES, TranslationKey, TranslationParams } from '@/constants/i18n';
 import { CAPTURE_SOURCE_PRESETS, normalizePackageList } from '@/constants/notificationSources';
 import {
@@ -495,7 +496,7 @@ export function SettingsScreen() {
     }
   };
 
-  const diagnosticRows = __DEV__
+  const diagnosticRows = SHOW_DEV_TOOLS
     ? mergeCaptureDiagnostics(
         captureDiagnostics.recentNotifications,
         recentJsIngestOutcomes
@@ -737,7 +738,7 @@ export function SettingsScreen() {
                 </Text>
               </View>
 
-              {__DEV__ ? (
+              {SHOW_DEV_TOOLS ? (
                 diagnosticRows.length === 0 ? (
                   <Text style={s.diagEmpty}>{t('capture.diagnosticsEmpty')}</Text>
                 ) : (
@@ -831,7 +832,7 @@ export function SettingsScreen() {
       </View>
 
       {/* Notification Simulator Card (Dev Only) */}
-      {__DEV__ && (
+      {SHOW_DEV_TOOLS && (
         <View style={s.simCard}>
           <View style={s.simHeader}>
             <View style={{ flex: 1 }}>
@@ -885,7 +886,7 @@ export function SettingsScreen() {
       )}
 
       <View style={{ marginTop: 20, gap: 12 }}>
-        {__DEV__ && (
+        {SHOW_DEV_TOOLS && (
           <TouchableOpacity
             style={s.dataAction}
             onPress={() =>

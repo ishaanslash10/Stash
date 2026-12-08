@@ -22,9 +22,11 @@ import {
   JsIngestDiagnosticEntry,
   NativeCaptureDiagnostics,
   openNotificationListenerSettings,
+  setNativeDiagnosticsEnabled,
   subscribeToCapturedNotifications,
   syncNativeCaptureConfig,
 } from '@/application/nativeNotificationBridge';
+import { SHOW_DEV_TOOLS } from '@/constants/featureFlags';
 import {
   DEFAULT_ALLOWED_CAPTURE_PACKAGES,
   normalizePackageList,
@@ -227,7 +229,7 @@ const FinancialContext = createContext<FinancialContextType | null>(null);
 function sanitizeDiagnosticsForBuild(
   diagnostics: NativeCaptureDiagnostics
 ): NativeCaptureDiagnostics {
-  if (__DEV__) {
+  if (SHOW_DEV_TOOLS) {
     return diagnostics;
   }
   return {
@@ -313,6 +315,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setAllowedCapturePackagesState(savedAllowedPackages);
       setNotificationPermissionGranted(permGranted);
       setCaptureDiagnostics(sanitizeDiagnosticsForBuild(diagnostics));
+      void setNativeDiagnosticsEnabled(SHOW_DEV_TOOLS).catch(() => undefined);
       void syncNativeCaptureConfig(savedAutoCaptureEnabled, savedAllowedPackages).catch(() => undefined);
       setPendingTransactions(pending);
       setActivePendingId((prev) =>
@@ -490,7 +493,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const resetToDemo = async () => {
-    if (!__DEV__) return;
+    if (!SHOW_DEV_TOOLS) return;
     await runMutation((appContainer) => appContainer.settingsService.resetToDemoData());
   };
 
@@ -516,7 +519,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const recordJsIngestOutcome = useCallback(
     (payload: NotificationCapturePayload, res: NotificationIngestResult) => {
-      if (!__DEV__) return;
+      if (!SHOW_DEV_TOOLS) return;
       const outcome: JsIngestDiagnosticEntry['outcome'] =
         res.outcome === 'ignored' ? 'ignored_unparsed' : res.outcome;
       const entry: JsIngestDiagnosticEntry = {

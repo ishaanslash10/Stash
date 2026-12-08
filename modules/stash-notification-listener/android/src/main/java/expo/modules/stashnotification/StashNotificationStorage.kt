@@ -18,6 +18,7 @@ object StashNotificationStorage {
   private const val KEY_ALLOWED_PACKAGES = "allowed_packages_json"
   private const val KEY_STAGED_QUEUE = "staged_notifications_json"
   private const val KEY_RECENT_DIAGNOSTICS = "recent_diagnostics_json"
+  private const val KEY_DIAGNOSTICS_ENABLED = "diagnostics_enabled"
   private const val MAX_STAGED_ITEMS = 100
   private const val MAX_DIAGNOSTIC_ITEMS = 5
   private const val MAX_TEXT_SNIPPET_LENGTH = 120
@@ -52,6 +53,23 @@ object StashNotificationStorage {
 
   fun isDebugBuild(context: Context): Boolean {
     return (context.applicationContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+  }
+
+  fun setDiagnosticsEnabled(context: Context, enabled: Boolean) {
+    synchronized(lock) {
+      val editor = prefs(context).edit().putBoolean(KEY_DIAGNOSTICS_ENABLED, enabled)
+      if (!enabled && !isDebugBuild(context)) {
+        editor.remove(KEY_RECENT_DIAGNOSTICS)
+      }
+      editor.commit()
+    }
+  }
+
+  private fun shouldRetainDiagnostics(
+    context: Context,
+    sp: android.content.SharedPreferences
+  ): Boolean {
+    return isDebugBuild(context) || sp.getBoolean(KEY_DIAGNOSTICS_ENABLED, false)
   }
 
   fun buildTextSnippet(rawText: String?): String {
@@ -185,7 +203,7 @@ object StashNotificationStorage {
   ) {
     synchronized(lock) {
       val sp = prefs(context)
-      if (!isDebugBuild(context)) {
+      if (!shouldRetainDiagnostics(context, sp)) {
         if (sp.contains(KEY_RECENT_DIAGNOSTICS)) {
           sp.edit().remove(KEY_RECENT_DIAGNOSTICS).commit()
         }
@@ -228,7 +246,7 @@ object StashNotificationStorage {
   fun getCaptureDiagnostics(context: Context): Map<String, Any?> {
     synchronized(lock) {
       val sp = prefs(context)
-      if (!isDebugBuild(context)) {
+      if (!shouldRetainDiagnostics(context, sp)) {
         if (sp.contains(KEY_RECENT_DIAGNOSTICS)) {
           sp.edit().remove(KEY_RECENT_DIAGNOSTICS).commit()
         }
