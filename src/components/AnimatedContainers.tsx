@@ -5,6 +5,7 @@ import {
   consumeTabTransitionDirection,
   MOTION_TIMINGS,
   NavTabId,
+  peekTabTransitionDirection,
 } from '@/utils/animations';
 
 interface TabTransitionContainerProps {
@@ -14,16 +15,20 @@ interface TabTransitionContainerProps {
 }
 
 /**
- * Lightweight GPU-accelerated fade + directional horizontal glide (~200ms)
- * triggered whenever a main bottom-navigation tab gains focus.
+ * Lightweight GPU-accelerated fade + directional horizontal glide (220ms)
+ * triggered inside useFocusEffect whenever a main bottom-navigation tab gains focus.
  */
 export const TabTransitionContainer: React.FC<TabTransitionContainerProps> = ({
   tabId,
   children,
   style,
 }) => {
-  const [opacity] = useState(() => new Animated.Value(1));
-  const [translateX] = useState(() => new Animated.Value(0));
+  const [opacity] = useState(
+    () => new Animated.Value(peekTabTransitionDirection(tabId) === 0 ? 1 : 0)
+  );
+  const [translateX] = useState(
+    () => new Animated.Value(peekTabTransitionDirection(tabId) * 20)
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -34,33 +39,43 @@ export const TabTransitionContainer: React.FC<TabTransitionContainerProps> = ({
         return;
       }
 
-      opacity.setValue(0.32);
-      translateX.setValue(direction * 14);
+      opacity.setValue(0);
+      translateX.setValue(direction * 20);
 
-      const anim = Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: MOTION_TIMINGS.tabDurationMs,
-          easing: MOTION_TIMINGS.easingOut,
-          useNativeDriver: true,
-        }),
-        Animated.timing(translateX, {
-          toValue: 0,
-          duration: MOTION_TIMINGS.tabDurationMs,
-          easing: MOTION_TIMINGS.easingOut,
-          useNativeDriver: true,
-        }),
-      ]);
-      anim.start();
+      let cancelled = false;
+      let activeAnim: Animated.CompositeAnimation | null = null;
+      const frameId = requestAnimationFrame(() => {
+        if (cancelled) return;
+        activeAnim = Animated.parallel([
+          Animated.timing(opacity, {
+            toValue: 1,
+            duration: MOTION_TIMINGS.tabDurationMs,
+            easing: MOTION_TIMINGS.easingOut,
+            useNativeDriver: true,
+          }),
+          Animated.timing(translateX, {
+            toValue: 0,
+            duration: MOTION_TIMINGS.tabDurationMs,
+            easing: MOTION_TIMINGS.easingOut,
+            useNativeDriver: true,
+          }),
+        ]);
+        activeAnim.start();
+      });
 
       return () => {
-        anim.stop();
+        cancelled = true;
+        cancelAnimationFrame(frameId);
+        activeAnim?.stop();
       };
     }, [opacity, tabId, translateX])
   );
 
   return (
-    <Animated.View style={[style, { opacity, transform: [{ translateX }] }]}>
+    <Animated.View
+      collapsable={false}
+      style={[style, { opacity, transform: [{ translateX }] }]}
+    >
       {children}
     </Animated.View>
   );

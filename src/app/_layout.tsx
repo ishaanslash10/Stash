@@ -30,10 +30,10 @@ export default function RootLayout() {
             animationDuration: 200,
           }}
         >
-          <Stack.Screen name="index" options={{ headerShown: false, animation: 'fade', animationDuration: 190 }} />
-          <Stack.Screen name="budgets" options={{ animation: 'fade', animationDuration: 190 }} />
-          <Stack.Screen name="activity" options={{ animation: 'fade', animationDuration: 190 }} />
-          <Stack.Screen name="settings" options={{ animation: 'fade', animationDuration: 190 }} />
+          <Stack.Screen name="index" options={{ headerShown: false, animation: 'none' }} />
+          <Stack.Screen name="budgets" options={{ animation: 'none' }} />
+          <Stack.Screen name="activity" options={{ animation: 'none' }} />
+          <Stack.Screen name="settings" options={{ animation: 'none' }} />
           <Stack.Screen name="income" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />
           <Stack.Screen name="expense" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />
           <Stack.Screen name="transfer" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />

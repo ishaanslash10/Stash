@@ -36,7 +36,7 @@ export function AutoCaptureSetupModal({ visible, onClose }: AutoCaptureSetupModa
   );
 }
 
-function AutoCaptureSetupSheet({ onRequestClose }: { onRequestClose: () => void }) {
+export function AutoCaptureSetupSheet({ onRequestClose }: { onRequestClose: () => void }) {
   const {
     notificationPermissionGranted,
     openNotificationSettings,

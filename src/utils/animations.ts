@@ -3,7 +3,7 @@ import { Easing, LayoutAnimation, Platform, UIManager } from 'react-native';
 export type NavTabId = 'Home' | 'Budgets' | 'Activity' | 'Settings';
 
 export const MOTION_TIMINGS = {
-  tabDurationMs: 200,
+  tabDurationMs: 220,
   screenEnterMs: 200,
   backdropInMs: 180,
   backdropOutMs: 150,
@@ -30,13 +30,21 @@ let lastFocusedTab: NavTabId | null = null;
  * Records the currently focused main tab and returns the directional slide multiplier
  * (-1 when moving left, +1 when moving right, 0 on initial mount or same tab).
  */
-export function consumeTabTransitionDirection(nextTab: NavTabId): -1 | 0 | 1 {
-  const prev = lastFocusedTab;
-  lastFocusedTab = nextTab;
-  if (!prev || prev === nextTab) {
+export function peekTabTransitionDirection(nextTab: NavTabId): -1 | 0 | 1 {
+  if (!lastFocusedTab || lastFocusedTab === nextTab) {
     return 0;
   }
-  return TAB_ORDER[nextTab] > TAB_ORDER[prev] ? 1 : -1;
+  return TAB_ORDER[nextTab] > TAB_ORDER[lastFocusedTab] ? 1 : -1;
+}
+
+/**
+ * Records the currently focused main tab and returns the directional slide multiplier
+ * (-1 when moving left, +1 when moving right, 0 on initial mount or same tab).
+ */
+export function consumeTabTransitionDirection(nextTab: NavTabId): -1 | 0 | 1 {
+  const direction = peekTabTransitionDirection(nextTab);
+  lastFocusedTab = nextTab;
+  return direction;
 }
 
 let layoutAnimationInitialized = false;

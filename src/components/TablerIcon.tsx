@@ -5,7 +5,7 @@ import { StyleProp, ViewStyle } from 'react-native';
 export type TablerIconName =
   | 'address-book' | 'adjustments' | 'arrow-down-left' | 'arrow-left' | 'arrow-left-right' | 'arrow-up-right' | 'arrows-split' | 'bell' | 'bolt' | 'building-bank'
   | 'calendar-event' | 'car' | 'chart-pie' | 'check' | 'chevron-left' | 'chevron-right'
-  | 'coin' | 'device-gamepad-2' | 'filter' | 'home' | 'language' | 'moneybag' | 'pizza'
+  | 'coin' | 'device-gamepad-2' | 'device-mobile' | 'filter' | 'home' | 'language' | 'moneybag' | 'pizza'
   | 'pig-money' | 'plus' | 'receipt' | 'search' | 'shield-check' | 'tag' | 'tools-kitchen-2' | 'train' | 'user' | 'users' | 'wallet' | 'x';
 
 const paths: Record<TablerIconName, string[]> = {
@@ -67,6 +67,11 @@ const paths: Record<TablerIconName, string[]> = {
     'M12 5h3.5a5 5 0 0 1 0 10h-5.5l-4.015 4.227a2.3 2.3 0 0 1 -3.923 -2.035l1.634 -8.173a5 5 0 0 1 4.904 -4.019h3.4',
     'M14 15l4.07 4.284a2.3 2.3 0 0 0 3.925 -2.023l-1.6 -8.232',
     'M8 9v2', 'M7 10h2', 'M14 10h2',
+  ],
+  'device-mobile': [
+    'M6 5a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-14',
+    'M11 4h2',
+    'M12 17v.01',
   ],
   filter: ['M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227'],
   home: [

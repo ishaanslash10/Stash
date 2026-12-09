@@ -223,6 +223,8 @@ export function groupOpenSplitsByPerson(
         if (split.personContactId) {
           existing.personContactId = split.personContactId;
         }
+      } else if (existing.personName === existing.personKey && personName !== personKey) {
+        existing.personName = personName;
       }
       existing.items.push(item);
     }
