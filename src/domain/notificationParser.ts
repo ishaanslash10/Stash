@@ -17,6 +17,18 @@ const KNOWN_SOURCE_MAP: Record<string, string> = {
   SBIINB: 'SBI',
   AXISBK: 'Axis Bank',
   KOTAKB: 'Kotak Bank',
+  BOBSMS: 'Bank of Baroda',
+  BOBTXN: 'Bank of Baroda',
+  BOBCRD: 'Bank of Baroda',
+  BOBBNK: 'Bank of Baroda',
+  BOBUPI: 'Bank of Baroda',
+  BOBMSG: 'Bank of Baroda',
+};
+
+const SMS_APP_FALLBACK_MAP: Record<string, string> = {
+  'com.google.android.apps.messaging': 'Google Messages',
+  'com.android.mms': 'Android SMS',
+  'com.samsung.android.messaging': 'Samsung SMS',
 };
 
 const BANK_SENDER_PATTERNS: [RegExp, string][] = [
@@ -25,6 +37,7 @@ const BANK_SENDER_PATTERNS: [RegExp, string][] = [
   [/SBI|STATE\s+BANK/i, 'SBI'],
   [/AXIS/i, 'Axis Bank'],
   [/KOTAK/i, 'Kotak Bank'],
+  [/BOB(?:SMS|TXN|CRD|BNK|UPI|MSG)|BANK\s+OF\s+BARODA|BARODAB/i, 'Bank of Baroda'],
   [/IDFC/i, 'IDFC First Bank'],
   [/YESB|YES\s+BANK/i, 'Yes Bank'],
   [/INDUS/i, 'IndusInd Bank'],
@@ -45,17 +58,35 @@ const IGNORE_MANDATE_PATTERN =
 const IGNORE_PROMO_PATTERN =
   /\b(?:cashback\s+up\s*to|up\s*to\s*(?:₹|rs\.?|inr)?\s*\d+|win\b|offer\b|discount|voucher|scratch\s+card|flat\s+\d+%\s+off|get\s+flat|earn\s+up\s*to|pre-?approved|loan\s+offer|apply\s+now|limited\s+time)\b/i;
 
-const CURRENCY_AMOUNT_PATTERN = /(?:₹|INR|Rs\.?)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i;
+const CURRENCY_AMOUNT_PATTERN = /(?:₹|\b(?:INR|Rs\.?))\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i;
 const VERB_AMOUNT_PATTERN =
-  /\b(?:debited|credited|paid|sent|received)\s+(?:with|for|by|of)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\b/i;
+  /\b(?:(?:debited|credited|paid|sent|received)\s+(?:with|for|by|of)?|(?:dr|cr)\b\.?\s+(?:with|for|by|of))\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\b/i;
 
-const EXPENSE_VERB_PATTERN =
-  /\b(?:paid|sent|debited|spent|withdrawn|deducted|charged|transferred\s+to|purchase(?:d)?\s+(?:at|of)|payment\s+of)\b/i;
-const INCOME_VERB_PATTERN =
-  /\b(?:received|credited|deposited|refunded|salary\s+credit(?:ed)?)\b/i;
+// Context guards keep standalone Dr./Dr and Cr./Cr from matching honorifics ("Dr. Sharma") or "Cr. Card".
+const DR_DEBIT_SUBPATTERN =
+  '(?:(?:[0-9][0-9,]*(?:\\.[0-9]{1,2})?|\\b(?:is|was|been))\\s+dr\\b\\.?|\\bdr\\b\\.?(?=\\s*(?:$|[,;:()\\[\\]/]|(?:from|to|by|with|of|for|on|at|in|into|via|through|a\\/c|ac|acct|account|rs\\.?|inr|₹|ref|utr|rrn|avl|bal|upi|txn|\\d)\\b)))';
+const CR_CREDIT_SUBPATTERN =
+  '(?:(?:[0-9][0-9,]*(?:\\.[0-9]{1,2})?|\\b(?:is|was|been))\\s+cr\\b(?!\\.?\\s*(?:card|limit|score)\\b)\\.?|\\bcr\\b(?!\\.?\\s*(?:card|limit|score)\\b)\\.?(?=\\s*(?:$|[,;:()\\[\\]/]|(?:from|to|by|with|of|for|on|at|in|into|via|through|a\\/c|ac|acct|account|rs\\.?|inr|₹|ref|utr|rrn|avl|bal|upi|txn|\\d)\\b)))';
+
+const EXPENSE_VERB_PATTERN = new RegExp(
+  `(?:\\b(?:paid|sent|debited|spent|withdrawn|deducted|charged|transferred\\s+to|purchase(?:d)?\\s+(?:at|of)|payment\\s+of)\\b|${DR_DEBIT_SUBPATTERN})`,
+  'i'
+);
+const INCOME_VERB_PATTERN = new RegExp(
+  `(?:\\b(?:received|credited|deposited|refunded|salary\\s+credit(?:ed)?)\\b|${CR_CREDIT_SUBPATTERN})`,
+  'i'
+);
+
+const LEADING_SENDER_PREFIX_PATTERN =
+  /^(?:[A-Z]{2}-[A-Z0-9]{2,15}(?:-[A-Z0-9])?|BOB(?:SMS|TXN|CRD|BNK|UPI|MSG)|HDFCBK|ICICIB|SBIINB|AXISBK|KOTAKB)\s*:\s*/i;
+
+const DLT_SENDER_ID_PATTERN = /^[A-Z]{2}-[A-Z0-9]{2,15}(?:-[A-Z0-9])?$/i;
+
+const TRAILING_BALANCE_CLAUSE_PATTERN =
+  /\b(?:(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|clear\s+bal(?:ance)?|total\s+bal(?:ance)?)\s*[:#-]?|bal(?:ance)?\s*[:#-])\s*(?:₹|\b(?:INR|Rs\.?))?\s*[0-9][0-9,]*(?:\.[0-9]{1,2})?\s*(?:cr|dr)?\.?/gi;
 
 const UTR_PATTERN =
-  /\b(?:utr|upi\s*ref(?:\s*no\.?)?|ref(?:\s*no\.?)?|rrn)\s*[:#-]?\s*([A-Z0-9]{8,22})\b/i;
+  /\b(?:utr|upi\s*ref(?:[.\s]*no\.?)?|ref(?:[.\s]*no\.?)?|rrn)\s*[:#-]?\s*([A-Z0-9]{8,22})\b/i;
 
 const CATEGORY_KEYWORDS: { categoryId: string; keywords: string[] }[] = [
   {
@@ -97,10 +128,81 @@ const APP_OR_GENERIC_TITLES = new Set([
   'sbi',
   'axis bank',
   'kotak bank',
+  'bank of baroda',
+  'idfc first bank',
+  'yes bank',
+  'indusind bank',
+  'google messages',
+  'messages',
+  'android sms',
+  'samsung sms',
   'bank alert',
   'transaction alert',
   'sms',
 ]);
+
+const VPA_AGGREGATOR_TOKENS = new Set([
+  'payu',
+  'rzp',
+  'razorpay',
+  'cashfree',
+  'juspay',
+  'billdesk',
+  'ccavenue',
+  'easebuzz',
+  'pinelabs',
+  'instamojo',
+  'plural',
+  'setu',
+  'decentro',
+  'bharatpe',
+  'paytm',
+  'phonepe',
+  'gpay',
+  'pg',
+  'tsp',
+  'ecom',
+  'pos',
+  'qr',
+  'upi',
+  'online',
+  'checkout',
+  'merchant',
+  'payments',
+  'payment',
+]);
+
+const GENERIC_CATEGORY_TERMS = new Set([
+  'cafe',
+  'restaurant',
+  'food',
+  'pizza',
+  'burger',
+  'bakery',
+  'biryani',
+  'metro',
+  'fuel',
+  'petrol',
+  'diesel',
+  'electricity',
+  'broadband',
+  'recharge',
+  'postpaid',
+  'prepaid',
+  'pharmacy',
+  'hospital',
+  'clinic',
+  'medical',
+  'prime',
+  'cinema',
+  'vi',
+]);
+
+const KNOWN_MERCHANT_BRANDS = new Set(
+  CATEGORY_KEYWORDS.flatMap((rule) => rule.keywords).filter(
+    (kw) => !GENERIC_CATEGORY_TERMS.has(kw)
+  )
+);
 
 function toLocalDateString(epochMs: number): string {
   const d = new Date(epochMs);
@@ -139,15 +241,73 @@ export function resolveNotificationSourceApp(
     return KNOWN_SOURCE_MAP[dltCore];
   }
   for (const [pattern, label] of BANK_SENDER_PATTERNS) {
-    if (pattern.test(upperPkg) || pattern.test(combinedText)) {
+    if (pattern.test(upperPkg)) {
       return label;
     }
+  }
+  // Ignore VPA PSP handles (e.g. "@hdfcbank", "@okaxis") so recipient bank handles don't mask the sender bank.
+  const textWithoutVpaHandles = combinedText.replace(/@[a-z0-9._-]+/gi, '');
+  for (const [pattern, label] of BANK_SENDER_PATTERNS) {
+    if (pattern.test(textWithoutVpaHandles)) {
+      return label;
+    }
+  }
+  if (SMS_APP_FALLBACK_MAP[trimmedPkg]) {
+    return SMS_APP_FALLBACK_MAP[trimmedPkg];
   }
   return trimmedPkg || 'Notification';
 }
 
+function stripLeadingSenderPrefix(text: string): string {
+  return text.replace(LEADING_SENDER_PREFIX_PATTERN, '').trim();
+}
+
+function isSenderOrGenericTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+  if (APP_OR_GENERIC_TITLES.has(trimmed.toLowerCase())) return true;
+  if (DLT_SENDER_ID_PATTERN.test(trimmed)) return true;
+  const upper = trimmed.toUpperCase();
+  const dltCore = upper.replace(/^[A-Z]{2}-/, '').replace(/-[A-Z]$/, '');
+  return Boolean(KNOWN_SOURCE_MAP[upper] || KNOWN_SOURCE_MAP[dltCore]);
+}
+
 function isUserAccountToken(value: string): boolean {
-  return /^(?:your\s+)?(?:a\/c|ac|acct|account)\b/i.test(value.trim());
+  const trimmed = value.trim();
+  return (
+    /^(?:your\s+)?(?:a\/c|ac|acct|account)\b/i.test(trimmed) ||
+    /^(?:[x*]{2,}\d{2,6}|\d{0,2}[x*]{2,}\d{2,6})$/i.test(trimmed)
+  );
+}
+
+function isMetadataToken(value: string): boolean {
+  return /^(?:ref(?:[.\s]*no\.?)?|utr|rrn|avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|bal(?:ance)?)\s*[:#-]?/i.test(
+    value.trim()
+  );
+}
+
+function formatVpaLocalPart(localPart: string): string {
+  const tokens = localPart.split(/[._-]+/).filter(Boolean);
+  if (tokens.length === 0) return localPart;
+
+  const isAggregatorOrTsp = (token: string) =>
+    VPA_AGGREGATOR_TOKENS.has(token.toLowerCase()) || /tsp$/i.test(token);
+
+  const hasGatewaySuffix = tokens.length > 1 && tokens.slice(1).some(isAggregatorOrTsp);
+  let cleanedTokens = tokens;
+
+  if (hasGatewaySuffix) {
+    if (KNOWN_MERCHANT_BRANDS.has(tokens[0].toLowerCase())) {
+      cleanedTokens = [tokens[0]];
+    } else {
+      const filtered = tokens.filter((token, idx) => idx === 0 || !isAggregatorOrTsp(token));
+      cleanedTokens = filtered.length > 0 ? filtered : [tokens[0]];
+    }
+  }
+
+  return cleanedTokens
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(' ');
 }
 
 function cleanMerchantDisplay(raw: string): string {
@@ -160,20 +320,26 @@ function cleanMerchantDisplay(raw: string): string {
   // Strip trailing SMS/UPI metadata and balance clauses cleanly without choking on "Mr." / "Pvt. Ltd."
   cleaned = cleaned
     .split(
-      /(?:\s+(?:via|using|from\s+(?:a\/c|account)|on\s+\d|at\s+\d{1,2}:\d{2}|ref(?:\s*no\.?)?|utr|rrn|avl\s*bal|available\s+bal|if\s+not|not\s+you|trf)\b|\.\s+(?:avl|available|bal|balance|if\s+not|not\s+you|your|please|for\s+any|info|ref|utr|rrn|txn|upi)\b)/i
+      /(?:\s+(?:via|using|from\s+(?:a\/c|account)|on\s+\d|at\s+\d{1,2}:\d{2}|ref(?:[.\s]*no\.?)?|utr|rrn|avl\s*bal|available\s+bal|bal(?:ance)?\s*[:#-]|if\s+not|not\s+you|trf)\b|\.\s+(?:avl|available|bal|balance|if\s+not|not\s+you|your|please|for\s+any|info|ref|utr|rrn|txn|upi)\b|\.\s*(?:ref(?:[.\s]*no\.?)?\s*[:#-]|utr\s*[:#-]|rrn\s*[:#-]|avl\.?\s*bal\s*[:#-]|available\s+bal(?:ance)?\s*[:#-]|bal(?:ance)?\s*[:#-]))/i
     )[0]
     .replace(/[.,;:|()[\]-]+$/g, '')
     .trim();
 
-  // Convert VPA like "zomato@okaxis" to clean readable merchant ("Zomato")
+  if (!cleaned || isMetadataToken(cleaned)) {
+    return '';
+  }
+
+  // Convert VPA like "zomato@okaxis" or "zomato.eternaltsp.payu@hdfcbank" to clean readable merchant ("Zomato")
   if (/^[a-z0-9._-]+@[a-z0-9.-]+$/i.test(cleaned)) {
-    const localPart = cleaned.split('@')[0].replace(/[._-]+/g, ' ').trim();
+    const localPart = cleaned.split('@')[0];
     if (/[a-z]/i.test(localPart)) {
-      cleaned = localPart
-        .split(/\s+/)
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-        .join(' ');
+      cleaned = formatVpaLocalPart(localPart);
     }
+  } else if (
+    /^[a-z0-9]+(?:[._-][a-z0-9]+)+$/.test(cleaned) &&
+    cleaned.split(/[._-]+/).slice(1).some((t) => VPA_AGGREGATOR_TOKENS.has(t) || /tsp$/.test(t))
+  ) {
+    cleaned = formatVpaLocalPart(cleaned);
   } else if (/^[a-z0-9\s]+$/.test(cleaned) && cleaned === cleaned.toLowerCase()) {
     cleaned = cleaned
       .split(/\s+/)
@@ -217,12 +383,12 @@ function extractMerchant(
   const patterns =
     txType === 'EXPENSE'
       ? [
-          /\b(?:to\s+vpa|to\s+merchant|paid\s+to|sent\s+to|trf\s+to|transferred\s+to|spent\s+at|purchase(?:d)?\s+at)\s+([^\n;!?]+)/gi,
-          /\b(?:paid|sent|debited|spent|transferred|trf)\b[^\n]*?\b(?:to\s+vpa|to\s+merchant|to|at)\s+([^\n;!?]+)/gi,
+          /\b(?:to\s+vpa|to\s+merchant|paid\s+to|sent\s+to|trf\s+to|transferred\s+to|credited\s+to|cr\.?\s+to|spent\s+at|purchase(?:d)?\s+at)\s+([^\n;!?]+)/gi,
+          /\b(?:paid\b|payment\b|sent\b|debited\b|dr\b\.?|spent\b|charged\b|transferred\b|trf\b)[^\n]*?\b(?:to\s+vpa|to\s+merchant|to|at(?!\s+\d{1,2}:\d{2}\b))\s+([^\n;!?]+)/gi,
           /\binfo\s*:\s*(?:upi\/[0-9]+\/)?([^\n;!?/]+)/gi,
         ]
       : [
-          /\b(?:received\s+from|credited\s+(?:from|by)|refund\s+from|salary\s+from|from)\s+([^\n;!?]+)/gi,
+          /\b(?:received\s+from|credited\s+(?:from|by)|cr\.?\s+(?:from|by)|refund\s+from|salary\s+from|from)\s+([^\n;!?]+)/gi,
           /\binfo\s*:\s*(?:upi\/[0-9]+\/|neft\/[a-z0-9]+\/|imps\/[a-z0-9]+\/)?([^\n;!?/]+)/gi,
         ];
 
@@ -244,14 +410,14 @@ function extractMerchant(
     return 'Salary Credit';
   }
 
-  // Check notification title if informative (not just app/bank name)
-  if (title && title.trim()) {
+  // Check notification title if informative (not just app/bank name or DLT sender ID)
+  if (title && title.trim() && !isSenderOrGenericTitle(title)) {
     const cleanTitle = cleanMerchantDisplay(
       title.trim().replace(/^(?:paid(?:\s+to)?|sent(?:\s+to)?|received(?:\s+from)?)\s+/i, '')
     );
     if (
       cleanTitle &&
-      !APP_OR_GENERIC_TITLES.has(cleanTitle.toLowerCase()) &&
+      !isSenderOrGenericTitle(cleanTitle) &&
       !CURRENCY_AMOUNT_PATTERN.test(cleanTitle) &&
       !isUserAccountToken(cleanTitle)
     ) {
@@ -302,6 +468,14 @@ export function parseIndianTransactionNotification(
   if (!rawText) return null;
 
   const combined = rawTitle ? `${rawTitle} ${rawText}` : rawText;
+  const bodyText = stripLeadingSenderPrefix(rawText);
+  if (!bodyText) return null;
+
+  const bodyWithoutBalance = bodyText.replace(TRAILING_BALANCE_CLAUSE_PATTERN, '').trim();
+  const parsingCombined =
+    rawTitle && !isSenderOrGenericTitle(rawTitle) ? `${rawTitle} ${bodyText}` : bodyText;
+  const parsingCombinedWithoutBalance =
+    rawTitle && !isSenderOrGenericTitle(rawTitle) ? `${rawTitle} ${bodyWithoutBalance}` : bodyWithoutBalance;
 
   // 1. Filter out noise: OTPs, mandates, promotional offers, failed/declined transactions
   if (IGNORE_OTP_PATTERN.test(combined)) return null;
@@ -312,25 +486,27 @@ export function parseIndianTransactionNotification(
     return null;
   }
 
-  // 2. Determine direction
-  const parsedType = detectTransactionType(combined);
+  // 2. Determine direction (prefer message body before falling back to title+body)
+  const parsedType =
+    detectTransactionType(bodyWithoutBalance) ??
+    detectTransactionType(parsingCombinedWithoutBalance);
   if (!parsedType) return null;
 
-  // 3. Extract monetary amount in base INR paise
+  // 3. Extract monetary amount in base INR paise (ignoring AvlBal clauses)
   const amountMatch =
-    CURRENCY_AMOUNT_PATTERN.exec(rawText) ??
-    CURRENCY_AMOUNT_PATTERN.exec(combined) ??
-    VERB_AMOUNT_PATTERN.exec(rawText) ??
-    VERB_AMOUNT_PATTERN.exec(combined);
+    CURRENCY_AMOUNT_PATTERN.exec(bodyWithoutBalance) ??
+    CURRENCY_AMOUNT_PATTERN.exec(parsingCombinedWithoutBalance) ??
+    VERB_AMOUNT_PATTERN.exec(bodyWithoutBalance) ??
+    VERB_AMOUNT_PATTERN.exec(parsingCombinedWithoutBalance);
   if (!amountMatch?.[1]) return null;
 
   const parsedAmountPaise = parseAmountToPaise(amountMatch[1]);
   if (parsedAmountPaise <= 0) return null;
 
   // 4. Extract merchant/payee, source app, UTR, timestamp, and category suggestion
-  const parsedMerchant = extractMerchant(rawText, rawTitle, parsedType);
+  const parsedMerchant = extractMerchant(bodyText, rawTitle, parsedType);
   const normalizedMerchantKey = normalizeMerchantKey(parsedMerchant);
-  const utrMatch = UTR_PATTERN.exec(combined);
+  const utrMatch = UTR_PATTERN.exec(parsingCombined);
   const utr = utrMatch?.[1]?.toUpperCase();
 
   const epochMs =

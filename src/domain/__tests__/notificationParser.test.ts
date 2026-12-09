@@ -97,6 +97,131 @@ describe('parseIndianTransactionNotification', () => {
     expect(parsed!.suggestedCategoryId).toBe('cat-travel');
   });
 
+  it('parses Bank of Baroda Dr./Cr. UPI debit SMS with sender prefix, Ref, AvlBal, and aggregator VPA', () => {
+    const withPrefix = parseIndianTransactionNotification({
+      sourcePackage: 'com.google.android.apps.messaging',
+      text: 'JD-BOBSMS-S: Rs.78.59 Dr. from A/C XXXXXX1677 and Cr. to zomato.eternaltsp.payu@hdfcbank. Ref:670828205037. AvlBal:Rs.1234.56',
+      timestampMs: BASE_TIME_MS,
+    });
+
+    expect(withPrefix).not.toBeNull();
+    expect(withPrefix!.sourceApp).toBe('Bank of Baroda');
+    expect(withPrefix!.parsedType).toBe('EXPENSE');
+    expect(withPrefix!.parsedAmountPaise).toBe(7859);
+    expect(withPrefix!.parsedMerchant).toBe('Zomato');
+    expect(withPrefix!.normalizedMerchantKey).toBe('zomato');
+    expect(withPrefix!.utr).toBe('670828205037');
+    expect(withPrefix!.suggestedCategoryId).toBe('cat-food');
+
+    const withTitleHeader = parseIndianTransactionNotification({
+      sourcePackage: 'com.google.android.apps.messaging',
+      title: 'JD-BOBSMS-S',
+      text: 'Rs.78.59 Dr. from A/C XXXXXX1677 and Cr. to zomato.eternaltsp.payu@hdfcbank. Ref:670828205037. AvlBal:Rs.1234.56',
+      timestampMs: BASE_TIME_MS,
+    });
+
+    expect(withTitleHeader).not.toBeNull();
+    expect(withTitleHeader!.sourceApp).toBe('Bank of Baroda');
+    expect(withTitleHeader!.parsedType).toBe('EXPENSE');
+    expect(withTitleHeader!.parsedAmountPaise).toBe(7859);
+    expect(withTitleHeader!.parsedMerchant).toBe('Zomato');
+    expect(withTitleHeader!.utr).toBe('670828205037');
+    expect(withTitleHeader!.fingerprint).toBe(withPrefix!.fingerprint);
+  });
+
+  it('parses standalone Cr./Cr and Dr./Dr SMS formats into INCOME and EXPENSE accurately', () => {
+    const bobCredit = parseIndianTransactionNotification({
+      sourcePackage: 'com.google.android.apps.messaging',
+      title: 'JD-BOBSMS-S',
+      text: 'Rs.500.00 Cr. to A/C XXXXXX1677. Ref:670828205038. AvlBal:Rs.1734.56',
+      timestampMs: BASE_TIME_MS,
+    });
+
+    expect(bobCredit).not.toBeNull();
+    expect(bobCredit!.sourceApp).toBe('Bank of Baroda');
+    expect(bobCredit!.parsedType).toBe('INCOME');
+    expect(bobCredit!.parsedAmountPaise).toBe(50000);
+    expect(bobCredit!.parsedMerchant).toBe('Bank Credit');
+    expect(bobCredit!.utr).toBe('670828205038');
+    expect(bobCredit!.suggestedCategoryId).toBe('cat-other');
+
+    const bobCreditFromSender = parseIndianTransactionNotification({
+      sourcePackage: 'JD-BOBSMS-S',
+      text: 'Rs.500.00 Cr. to A/C XXXXXX1677 from rahul.sharma@oksbi. Ref:670828205039. AvlBal:Rs.1734.56',
+      timestampMs: BASE_TIME_MS,
+    });
+
+    expect(bobCreditFromSender).not.toBeNull();
+    expect(bobCreditFromSender!.sourceApp).toBe('Bank of Baroda');
+    expect(bobCreditFromSender!.parsedType).toBe('INCOME');
+    expect(bobCreditFromSender!.parsedAmountPaise).toBe(50000);
+    expect(bobCreditFromSender!.parsedMerchant).toBe('Rahul Sharma');
+    expect(bobCreditFromSender!.utr).toBe('670828205039');
+
+    const noDotsDebit = parseIndianTransactionNotification({
+      sourcePackage: 'BOBSMS',
+      text: 'Rs.120 Dr from A/C XXXXXX1677 and Cr to swiggy@okicici Ref:670828205040',
+      timestampMs: BASE_TIME_MS,
+    });
+
+    expect(noDotsDebit).not.toBeNull();
+    expect(noDotsDebit!.parsedType).toBe('EXPENSE');
+    expect(noDotsDebit!.parsedAmountPaise).toBe(12000);
+    expect(noDotsDebit!.parsedMerchant).toBe('Swiggy');
+    expect(noDotsDebit!.utr).toBe('670828205040');
+
+    const noDotsCredit = parseIndianTransactionNotification({
+      sourcePackage: 'BOBSMS',
+      text: 'Rs.500 Cr to A/C XXXXXX1677',
+      timestampMs: BASE_TIME_MS,
+    });
+
+    expect(noDotsCredit).not.toBeNull();
+    expect(noDotsCredit!.parsedType).toBe('INCOME');
+    expect(noDotsCredit!.parsedAmountPaise).toBe(50000);
+    expect(noDotsCredit!.parsedMerchant).toBe('Bank Credit');
+  });
+
+  it('prevents sender prefixes, Ref tokens, honorifics, and Cr. Card copy from misclassifying or corrupting extraction', () => {
+    const numericPrefix = parseIndianTransactionNotification({
+      sourcePackage: 'com.google.android.apps.messaging',
+      text: 'JD-RS999-S: Rs.78.59 Dr. from A/C XXXXXX1677 and Cr. to swiggy.bundl.payu@hdfcbank. Ref:670828205041. AvlBal:Rs.1234.56',
+      timestampMs: BASE_TIME_MS,
+    });
+    expect(numericPrefix).not.toBeNull();
+    expect(numericPrefix!.parsedAmountPaise).toBe(7859);
+    expect(numericPrefix!.parsedMerchant).toBe('Swiggy');
+    expect(numericPrefix!.utr).toBe('670828205041');
+
+    const doctorIncome = parseIndianTransactionNotification({
+      sourcePackage: 'com.google.android.apps.nbu.paisa.user',
+      title: 'Dr. Sharma',
+      text: 'Received ₹500',
+      timestampMs: BASE_TIME_MS,
+    });
+    expect(doctorIncome).not.toBeNull();
+    expect(doctorIncome!.parsedType).toBe('INCOME');
+    expect(doctorIncome!.parsedAmountPaise).toBe(50000);
+    expect(doctorIncome!.parsedMerchant).toBe('Dr. Sharma');
+
+    const crCardPayment = parseIndianTransactionNotification({
+      sourcePackage: 'HDFCBK',
+      text: 'HDFC Cr. Card payment of Rs. 1,500 to Amazon',
+      timestampMs: BASE_TIME_MS,
+    });
+    expect(crCardPayment).not.toBeNull();
+    expect(crCardPayment!.parsedType).toBe('EXPENSE');
+    expect(crCardPayment!.parsedAmountPaise).toBe(150000);
+    expect(crCardPayment!.parsedMerchant).toBe('Amazon');
+
+    const balanceOnly = parseIndianTransactionNotification({
+      sourcePackage: 'BOBSMS',
+      text: 'Your A/C XXXXXX1677 AvlBal:Rs.1234.56 Cr',
+      timestampMs: BASE_TIME_MS,
+    });
+    expect(balanceOnly).toBeNull();
+  });
+
   it('produces identical source-agnostic fingerprint across UPI app and bank SMS in same 5-min window', () => {
     const gpayAlert = parseIndianTransactionNotification({
       sourcePackage: 'com.google.android.apps.nbu.paisa.user',
