@@ -1,16 +1,20 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { AppState } from 'react-native';
 import {
   Account,
   Category,
   CustomCategory,
   CustomCategoryType,
+  ExpenseSplit,
+  ExpenseSplitInput,
   HomeDashboardSummary,
   NotificationCapturePayload,
   PendingTransaction,
+  PersonOpenSplitSummary,
   Refund,
   Transaction,
 } from '@/domain/models';
+import { extractRecentSplitPeople, groupOpenSplitsByPerson } from '@/domain/splitMatching';
 import { BudgetCustomMeta } from '@/application/budgetService';
 import {
   NotificationIngestResult,
@@ -63,6 +67,9 @@ interface FinancialContextType {
   accounts: Account[];
   categories: Category[];
   customCategories: CustomCategory[];
+  expenseSplits: ExpenseSplit[];
+  openSplitSummaries: PersonOpenSplitSummary[];
+  splitPeopleHistory: { personName: string; personContactId?: string }[];
   transactions: Transaction[];
   refunds: Refund[];
   currency: CurrencyCode;
@@ -91,6 +98,7 @@ interface FinancialContextType {
     customCategoryName?: string;
     specificLabel?: string;
     note?: string;
+    settleSplitPersonName?: string;
   }) => Promise<void>;
 
   createIncomeWithAllocation: (params: {
@@ -105,6 +113,7 @@ interface FinancialContextType {
     note?: string;
     allocationAmountPaise: number;
     toAccountId: string;
+    settleSplitPersonName?: string;
   }) => Promise<void>;
 
   createExpense: (params: {
@@ -117,6 +126,7 @@ interface FinancialContextType {
     customCategoryName?: string;
     specificLabel?: string;
     note?: string;
+    split?: ExpenseSplitInput;
   }) => Promise<void>;
 
   createTransfer: (params: {
@@ -141,10 +151,12 @@ interface FinancialContextType {
       customCategoryName?: string;
       specificLabel?: string;
       note?: string;
+      split?: ExpenseSplitInput | null;
     }
   ) => Promise<void>;
 
   deleteTransaction: (id: string) => Promise<void>;
+  markPersonSplitsSettled: (personName: string) => Promise<void>;
 
   createRefund: (params: {
     originalExpenseId: string;
@@ -236,6 +248,7 @@ interface FinancialContextType {
     amountPaise?: number;
     date?: string;
     note?: string;
+    settleSplitPersonName?: string;
   }) => Promise<void>;
   dismissPendingTransaction: (pendingId: string) => Promise<void>;
 
@@ -311,6 +324,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         accs,
         cats,
         customCats,
+        splits,
         txs,
         refs,
         savedCurrency,
@@ -325,6 +339,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         appContainer.accountService.getAccountsWithBalances(true),
         appContainer.categoryService.getCategories(),
         appContainer.customCategoryService.getCustomCategories(),
+        appContainer.splitService.getAllSplits(),
         appContainer.transactionService.getTransactions(),
         appContainer.refundService.getAllRefunds(),
         appContainer.settingsService.getCurrency(),
@@ -361,6 +376,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         accounts: accs,
         categories: cats,
         customCategories: customCats,
+        expenseSplits: splits,
         transactions: txs,
         refunds: refs,
       };
@@ -418,6 +434,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     customCategoryName?: string;
     specificLabel?: string;
     note?: string;
+    settleSplitPersonName?: string;
   }) => {
     await runMutation(async (appContainer) => {
       const resolved = await resolveCustomCategoryMeta(appContainer, params);
@@ -442,6 +459,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     note?: string;
     allocationAmountPaise: number;
     toAccountId: string;
+    settleSplitPersonName?: string;
   }) => {
     await runMutation(async (appContainer) => {
       const resolved = await resolveCustomCategoryMeta(appContainer, params);
@@ -464,6 +482,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     customCategoryName?: string;
     specificLabel?: string;
     note?: string;
+    split?: ExpenseSplitInput;
   }) => {
     await runMutation(async (appContainer) => {
       const resolved = await resolveCustomCategoryMeta(appContainer, params);
@@ -500,6 +519,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       customCategoryName?: string;
       specificLabel?: string;
       note?: string;
+      split?: ExpenseSplitInput | null;
     }
   ) => {
     await runMutation(async (appContainer) => {
@@ -515,6 +535,12 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const deleteTransaction = async (id: string) => {
     await runMutation((appContainer) => appContainer.transactionService.deleteTransaction(id));
+  };
+
+  const markPersonSplitsSettled = async (personName: string) => {
+    await runMutation((appContainer) =>
+      appContainer.splitService.markPersonSplitsSettled(personName)
+    );
   };
 
   const createRefund = async (params: {
@@ -729,6 +755,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     amountPaise?: number;
     date?: string;
     note?: string;
+    settleSplitPersonName?: string;
   }) => {
     await runMutation(async (appContainer) => {
       const resolved = await resolveCustomCategoryMeta(appContainer, params);
@@ -884,6 +911,21 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [currency]
   );
 
+  const expenseSplits = useMemo(
+    () => loadState.expenseSplits ?? [],
+    [loadState.expenseSplits]
+  );
+
+  const openSplitSummaries = useMemo(() => {
+    const categoryNameMap = new Map(loadState.categories.map((c) => [c.id, c.name]));
+    return groupOpenSplitsByPerson(expenseSplits, loadState.transactions, categoryNameMap);
+  }, [expenseSplits, loadState.transactions, loadState.categories]);
+
+  const splitPeopleHistory = useMemo(
+    () => extractRecentSplitPeople(expenseSplits),
+    [expenseSplits]
+  );
+
   return (
     <FinancialContext.Provider
       value={{
@@ -897,6 +939,9 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         accounts: loadState.accounts,
         categories: loadState.categories,
         customCategories: loadState.customCategories ?? [],
+        expenseSplits,
+        openSplitSummaries,
+        splitPeopleHistory,
         transactions: loadState.transactions,
         refunds: loadState.refunds,
         currency,
@@ -917,6 +962,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         createTransfer,
         updateTransaction,
         deleteTransaction,
+        markPersonSplitsSettled,
         createRefund,
         deleteRefund,
         createAccount,

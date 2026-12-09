@@ -8,6 +8,7 @@ import { AccountRepository } from '@/data/repositories/accountRepository';
 import { TransactionRepository } from '@/data/repositories/transactionRepository';
 import { RefundRepository } from '@/data/repositories/refundRepository';
 import { CategoryRepository } from '@/data/repositories/categoryRepository';
+import { SplitRepository } from '@/data/repositories/splitRepository';
 import { BudgetService } from './budgetService';
 
 export class DashboardService {
@@ -16,7 +17,8 @@ export class DashboardService {
     private txRepo: TransactionRepository,
     private refundRepo: RefundRepository,
     private categoryRepo: CategoryRepository,
-    private budgetService: BudgetService
+    private budgetService: BudgetService,
+    private splitRepo?: SplitRepository
   ) {}
 
   async getHomeDashboard(targetMonth: string): Promise<HomeDashboardSummary> {
@@ -24,12 +26,18 @@ export class DashboardService {
     const transactions = await this.txRepo.getAll();
     const refunds = await this.refundRepo.getAll();
     const categories = await this.categoryRepo.getAll();
+    const splits = this.splitRepo ? await this.splitRepo.getAll() : [];
 
     const accountMap = new Map(accounts.map((a) => [a.id, a.name]));
     const categoryMap = new Map(categories.map((c) => [c.id, c.name]));
 
     const totalBalancePaise = calculateTotalBalance(accounts, transactions, refunds);
-    const monthlySpendingPaise = calculateMonthlySpending(transactions, refunds, targetMonth);
+    const monthlySpendingPaise = calculateMonthlySpending(
+      transactions,
+      refunds,
+      targetMonth,
+      splits
+    );
     const monthlyIncomePaise = calculateMonthlyIncome(transactions, targetMonth);
     const budgets = await this.budgetService.getBudgetProgressForMonth(targetMonth);
 

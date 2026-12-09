@@ -41,7 +41,13 @@
         }
       ],
       "expo-sqlite",
-      "./plugins/withStashNotificationListener"
+      "./plugins/withStashNotificationListener",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow $(PRODUCT_NAME) to pick a contact when splitting an expense."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

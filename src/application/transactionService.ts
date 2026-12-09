@@ -1,8 +1,10 @@
-import { Transaction, TransactionFilter } from '@/domain/models';
+import { ExpenseSplitInput, Transaction, TransactionFilter } from '@/domain/models';
 import { validateAmount } from '@/domain/money';
+import { validateSplitInput } from '@/domain/splitMatching';
 import { TransactionRepository } from '@/data/repositories/transactionRepository';
 import { AccountRepository } from '@/data/repositories/accountRepository';
 import { RefundRepository } from '@/data/repositories/refundRepository';
+import { SplitRepository } from '@/data/repositories/splitRepository';
 import { isValidCalendarDate } from '@/domain/dates';
 import { isCategoryCompatibleWithTransaction } from '@/domain/categoryCompatibility';
 
@@ -16,6 +18,7 @@ type IncomeParams = {
   customCategoryName?: string;
   specificLabel?: string;
   note?: string;
+  settleSplitPersonName?: string;
 };
 
 export class TransactionService {
@@ -24,7 +27,8 @@ export class TransactionService {
   constructor(
     private txRepo: TransactionRepository,
     private accountRepo: AccountRepository,
-    private refundRepo: RefundRepository
+    private refundRepo: RefundRepository,
+    private splitRepo?: SplitRepository
   ) {}
 
   async getTransactions(filter?: TransactionFilter): Promise<Transaction[]> {
@@ -38,6 +42,17 @@ export class TransactionService {
   async createIncome(params: IncomeParams): Promise<Transaction> {
     const tx = await this.buildIncome(params);
     await this.txRepo.create(tx);
+    if (params.settleSplitPersonName?.trim() && this.splitRepo) {
+      const settlement = await this.splitRepo.applyRepaymentToPersonSplits({
+        personName: params.settleSplitPersonName,
+        repaymentAmountPaise: tx.amountPaise,
+        incomeTransactionId: tx.id,
+      });
+      if (settlement.appliedPaise > 0) {
+        tx.settledSplitId = settlement.primarySplitId;
+        tx.splitSettledAmountPaise = settlement.appliedPaise;
+      }
+    }
     return tx;
   }
 
@@ -80,6 +95,17 @@ export class TransactionService {
       };
 
       await this.txRepo.createAtomically([income, transfer]);
+      if (params.settleSplitPersonName?.trim() && this.splitRepo) {
+        const settlement = await this.splitRepo.applyRepaymentToPersonSplits({
+          personName: params.settleSplitPersonName,
+          repaymentAmountPaise: income.amountPaise,
+          incomeTransactionId: income.id,
+        });
+        if (settlement.appliedPaise > 0) {
+          income.settledSplitId = settlement.primarySplitId;
+          income.splitSettledAmountPaise = settlement.appliedPaise;
+        }
+      }
       return { income, transfer };
     } finally {
       this.allocationInFlight = false;
@@ -141,8 +167,25 @@ export class TransactionService {
     customCategoryName?: string;
     specificLabel?: string;
     note?: string;
+    split?: ExpenseSplitInput;
   }): Promise<Transaction> {
     validateAmount(params.amountPaise);
+    const validatedSplit = params.split
+      ? validateSplitInput({
+          personName: params.split.personName,
+          totalAmountPaise: params.amountPaise,
+          mode: params.split.mode,
+          customFriendSharePaise: params.split.friendShareAmountPaise,
+        })
+      : null;
+    if (validatedSplit && !validatedSplit.valid) {
+      if (validatedSplit.errorCode === 'MISSING_PERSON') {
+        throw new Error('Person name is required when splitting an expense.');
+      }
+      throw new Error(
+        "Friend's share must be greater than ₹0 and cannot exceed the expense total."
+      );
+    }
     if (!params.description || params.description.trim() === '') {
       throw new Error('Description is required.');
     }
@@ -184,6 +227,16 @@ export class TransactionService {
     };
 
     await this.txRepo.create(tx);
+    if (params.split && validatedSplit?.valid && this.splitRepo) {
+      await this.splitRepo.upsertForExpense({
+        expenseTransactionId: tx.id,
+        personName: params.split.personName,
+        personContactId: params.split.personContactId,
+        totalAmountPaise: tx.amountPaise,
+        friendShareAmountPaise: validatedSplit.friendShareAmountPaise,
+        userShareAmountPaise: validatedSplit.userShareAmountPaise,
+      });
+    }
     return tx;
   }
 
@@ -241,6 +294,7 @@ export class TransactionService {
       customCategoryName?: string;
       specificLabel?: string;
       note?: string;
+      split?: ExpenseSplitInput | null;
     }
   ): Promise<void> {
     const existing = await this.txRepo.getById(id);
@@ -249,6 +303,23 @@ export class TransactionService {
     }
 
     validateAmount(params.amountPaise);
+    const validatedSplit =
+      existing.type === 'EXPENSE' && params.split
+        ? validateSplitInput({
+            personName: params.split.personName,
+            totalAmountPaise: params.amountPaise,
+            mode: params.split.mode,
+            customFriendSharePaise: params.split.friendShareAmountPaise,
+          })
+        : null;
+    if (validatedSplit && !validatedSplit.valid) {
+      if (validatedSplit.errorCode === 'MISSING_PERSON') {
+        throw new Error('Person name is required when splitting an expense.');
+      }
+      throw new Error(
+        "Friend's share must be greater than ₹0 and cannot exceed the expense total."
+      );
+    }
     if (!params.description?.trim() || !isValidCalendarDate(params.date)) throw new Error('A valid description and calendar date are required.');
     if (existing.type === 'TRANSFER' && params.accountId === params.toAccountId) {
       throw new Error('Source and destination accounts must be different for a transfer.');
@@ -306,6 +377,21 @@ export class TransactionService {
       note: params.note?.trim(),
       updatedAt: now,
     });
+
+    if (existing.type === 'EXPENSE' && this.splitRepo) {
+      if (params.split === null) {
+        await this.splitRepo.deleteByExpenseTransactionId(id);
+      } else if (params.split && validatedSplit?.valid) {
+        await this.splitRepo.upsertForExpense({
+          expenseTransactionId: id,
+          personName: params.split.personName,
+          personContactId: params.split.personContactId,
+          totalAmountPaise: params.amountPaise,
+          friendShareAmountPaise: validatedSplit.friendShareAmountPaise,
+          userShareAmountPaise: validatedSplit.userShareAmountPaise,
+        });
+      }
+    }
   }
 
   async deleteTransaction(id: string): Promise<void> {
@@ -322,6 +408,11 @@ export class TransactionService {
           'Cannot delete this expense because it has linked refunds. Please delete the refunds first.'
         );
       }
+      if (this.splitRepo) {
+        await this.splitRepo.deleteByExpenseTransactionId(id);
+      }
+    } else if (existing.type === 'INCOME' && this.splitRepo) {
+      await this.splitRepo.revertRepaymentsForIncome(id);
     }
 
     await this.txRepo.delete(id);

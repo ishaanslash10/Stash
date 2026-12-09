@@ -3,12 +3,20 @@ import Svg, { Path } from 'react-native-svg';
 import { StyleProp, ViewStyle } from 'react-native';
 
 export type TablerIconName =
-  | 'adjustments' | 'arrow-down-left' | 'arrow-left' | 'arrow-left-right' | 'arrow-up-right' | 'bell' | 'bolt' | 'building-bank'
-  | 'calendar-event' | 'car' | 'chart-pie' | 'chevron-left' | 'chevron-right'
+  | 'address-book' | 'adjustments' | 'arrow-down-left' | 'arrow-left' | 'arrow-left-right' | 'arrow-up-right' | 'arrows-split' | 'bell' | 'bolt' | 'building-bank'
+  | 'calendar-event' | 'car' | 'chart-pie' | 'check' | 'chevron-left' | 'chevron-right'
   | 'coin' | 'device-gamepad-2' | 'filter' | 'home' | 'language' | 'moneybag' | 'pizza'
-  | 'pig-money' | 'plus' | 'receipt' | 'search' | 'shield-check' | 'tag' | 'tools-kitchen-2' | 'train' | 'user' | 'wallet' | 'x';
+  | 'pig-money' | 'plus' | 'receipt' | 'search' | 'shield-check' | 'tag' | 'tools-kitchen-2' | 'train' | 'user' | 'users' | 'wallet' | 'x';
 
 const paths: Record<TablerIconName, string[]> = {
+  'address-book': [
+    'M20 6v12a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2',
+    'M11 10a2 2 0 1 0 4 0a2 2 0 0 0 -4 0',
+    'M10 16h6',
+    'M4 8h3',
+    'M4 12h3',
+    'M4 16h3',
+  ],
   adjustments: [
     'M4 10a2 2 0 1 0 4 0a2 2 0 0 0 -4 0', 'M6 4v4', 'M6 12v8',
     'M10 16a2 2 0 1 0 4 0a2 2 0 0 0 -4 0', 'M12 4v10', 'M12 18v2',
@@ -20,6 +28,12 @@ const paths: Record<TablerIconName, string[]> = {
     'M17 3l4 4l-4 4', 'M3 7h18', 'M7 13l-4 4l4 4', 'M21 17H3',
   ],
   'arrow-up-right': ['M7 7h10v10', 'M7 17L17 7'],
+  'arrows-split': [
+    'M21 17h-8l-3.5 -5h-6.5',
+    'M21 7h-8l-3.5 5',
+    'M18 10l3 -3l-3 -3',
+    'M18 20l3 -3l-3 -3',
+  ],
   bell: [
     'M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6',
     'M9 17v1a3 3 0 0 0 6 0v-1',
@@ -41,6 +55,7 @@ const paths: Record<TablerIconName, string[]> = {
     'M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-6.8a2 2 0 0 1 -2 -2v-7a.9 .9 0 0 0 -1 -.8',
     'M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a1 1 0 0 1 -1 -1v-4.5',
   ],
+  check: ['M5 12l5 5l10 -10'],
   'chevron-left': ['M15 6l-6 6l6 6'],
   'chevron-right': ['M9 6l6 6l-6 6'],
   coin: [
@@ -89,6 +104,12 @@ const paths: Record<TablerIconName, string[]> = {
   'tools-kitchen-2': ['M19 3v12h-5c-.023 -3.681 .184 -7.406 5 -12m0 12v6h-1v-3m-10 -14v17m-3 -17v3a3 3 0 1 0 6 0v-3'],
   train: ['M21 13c0 -3.87 -3.37 -7 -10 -7h-8', 'M3 15h16a2 2 0 0 0 2 -2', 'M3 6v5h17.5', 'M3 11v4', 'M8 11v-5', 'M13 11v-4.5', 'M3 19h18'],
   user: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2'],
+  users: [
+    'M5 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0',
+    'M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2',
+    'M16 3.13a4 4 0 0 1 0 7.75',
+    'M21 21v-2a4 4 0 0 0 -3 -3.85',
+  ],
   wallet: ['M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12', 'M20 12v4h-4a2 2 0 0 1 0 -4h4'],
   x: ['M18 6l-12 12', 'M6 6l12 12'],
 };

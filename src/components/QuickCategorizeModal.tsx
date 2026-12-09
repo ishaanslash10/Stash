@@ -11,6 +11,7 @@ import {
 import { FontFamily } from '@/constants/fonts';
 import { BottomSheetModal } from '@/components/BottomSheetModal';
 import { OthersDetailsCard } from '@/components/OthersDetailsCard';
+import { RepaymentMatchBanner } from '@/components/RepaymentMatchBanner';
 import { ScalePressable } from '@/components/ScalePressable';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
 import {
@@ -19,6 +20,7 @@ import {
   SelectableCategoryOption,
 } from '@/domain/categoryOptions';
 import { PendingTransaction } from '@/domain/models';
+import { matchOpenSplitForPerson } from '@/domain/splitMatching';
 import { useFinancial } from '@/context/FinancialContext';
 import { resolveCategoryIcon } from './StashNativeScreens';
 import { TablerIcon } from './TablerIcon';
@@ -54,6 +56,7 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
     accounts,
     categories,
     customCategories,
+    openSplitSummaries,
     formatMoney,
     approvePendingTransaction,
     dismissPendingTransaction,
@@ -91,6 +94,7 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
   });
   const [customCategoryName, setCustomCategoryName] = useState('');
   const [specificLabel, setSpecificLabel] = useState('');
+  const [settledSplitPersonKey, setSettledSplitPersonKey] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [itemOpacity] = useState(() => new Animated.Value(0));
@@ -114,6 +118,17 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
   const selectedOption =
     categoryOptions.find((opt) => opt.key === selectedCategoryKey) ??
     categoryOptions.find((opt) => opt.categoryId === selectedCategoryKey);
+
+  const repaymentMatch =
+    item.parsedType === 'INCOME'
+      ? matchOpenSplitForPerson(
+          [specificLabel, description, item.parsedMerchant, item.rawText],
+          openSplitSummaries
+        )
+      : null;
+  const isSettlingMatch = Boolean(
+    repaymentMatch && settledSplitPersonKey === repaymentMatch.summary.personKey
+  );
 
   const handleSelectCategory = (key: string) => {
     triggerEaseInOutLayout();
@@ -179,6 +194,8 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
           description.trim() ||
           resolvedSelection.specificLabel ||
           item.parsedMerchant,
+        settleSplitPersonName:
+          isSettlingMatch && repaymentMatch ? repaymentMatch.summary.personName : undefined,
       });
     } catch (err: any) {
       Alert.alert(t('pending.actionFailed'), err?.message || t('common.tryAgainLater'));
@@ -390,6 +407,22 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
         </View>
         </ScrollView>
       </Animated.View>
+
+      {item.parsedType === 'INCOME' && (
+        <RepaymentMatchBanner
+          match={repaymentMatch}
+          incomeAmountPaise={item.parsedAmountPaise}
+          settled={isSettlingMatch}
+          onToggleSettle={() => {
+            if (!repaymentMatch) return;
+            triggerEaseInOutLayout();
+            setSettledSplitPersonKey((prev) =>
+              prev === repaymentMatch.summary.personKey ? null : repaymentMatch.summary.personKey
+            );
+          }}
+          containerStyle={{ marginTop: 10 }}
+        />
+      )}
 
       {/* Primary / Secondary Actions */}
       <View style={styles.footerRow}>

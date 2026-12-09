@@ -1,4 +1,4 @@
-import { Account, Budget, BudgetProgress, Refund, Transaction } from './models';
+import { Account, Budget, BudgetProgress, ExpenseSplit, Refund, Transaction } from './models';
 
 /**
  * Calculates current balance of an account from its opening balance and transactions.
@@ -56,19 +56,39 @@ export function calculateTotalBalance(
   }, 0);
 }
 
+type SplitLookup = ExpenseSplit[] | Map<string, ExpenseSplit>;
+
+function toSplitMap(splits?: SplitLookup): Map<string, ExpenseSplit> | undefined {
+  if (!splits) return undefined;
+  if (splits instanceof Map) return splits;
+  const map = new Map<string, ExpenseSplit>();
+  for (const split of splits) {
+    map.set(split.expenseTransactionId, split);
+  }
+  return map;
+}
+
 /**
- * Calculate the effective expense amount after subtracting any linked refunds.
+ * Calculate the effective expense amount after accounting for any linked refunds
+ * and any friend split (where only the user's personal share counts toward budgets/spending).
  */
 export function calculateEffectiveExpense(
   expense: Transaction,
-  refunds: Refund[]
+  refunds: Refund[],
+  splits?: SplitLookup
 ): number {
   if (expense.type !== 'EXPENSE') {
     return 0;
   }
   const linkedRefunds = refunds.filter((r) => r.originalExpenseId === expense.id);
   const totalRefunded = linkedRefunds.reduce((sum, r) => sum + r.amountPaise, 0);
-  return Math.max(0, expense.amountPaise - totalRefunded);
+  const netAfterRefund = Math.max(0, expense.amountPaise - totalRefunded);
+
+  const split = toSplitMap(splits)?.get(expense.id);
+  if (!split) {
+    return netAfterRefund;
+  }
+  return Math.min(Math.max(0, split.userShareAmountPaise), netAfterRefund);
 }
 
 /**
@@ -92,22 +112,24 @@ export function calculateMaxRefundAllowed(
 export function calculateMonthlySpending(
   transactions: Transaction[],
   refunds: Refund[],
-  month: string // YYYY-MM
+  month: string, // YYYY-MM
+  splits?: SplitLookup
 ): number {
+  const splitMap = toSplitMap(splits);
   const monthExpenses = transactions.filter(
     (tx) => tx.type === 'EXPENSE' && tx.date.startsWith(month)
   );
 
   let totalSpending = 0;
   for (const exp of monthExpenses) {
-    totalSpending += calculateEffectiveExpense(exp, refunds);
+    totalSpending += calculateEffectiveExpense(exp, refunds, splitMap);
   }
   return totalSpending;
 }
 
 /**
  * Calculate total income for a specific month (YYYY-MM).
- * Transfers and refunds NEVER count as income.
+ * Transfers, refunds, and settled split repayments NEVER count as personal income.
  */
 export function calculateMonthlyIncome(
   transactions: Transaction[],
@@ -115,7 +137,13 @@ export function calculateMonthlyIncome(
 ): number {
   return transactions
     .filter((tx) => tx.type === 'INCOME' && tx.date.startsWith(month))
-    .reduce((sum, tx) => sum + tx.amountPaise, 0);
+    .reduce((sum, tx) => {
+      const settledRepayment = Math.min(
+        tx.amountPaise,
+        Math.max(0, tx.splitSettledAmountPaise ?? 0)
+      );
+      return sum + (tx.amountPaise - settledRepayment);
+    }, 0);
 }
 
 /**
@@ -162,8 +190,10 @@ export function calculateCategoryBudgetProgress(
   categoryIcon: string,
   targetMonth: string, // YYYY-MM
   allTransactions: Transaction[],
-  allRefunds: Refund[]
+  allRefunds: Refund[],
+  splits?: SplitLookup
 ): BudgetProgress {
+  const splitMap = toSplitMap(splits);
   const categoryExpenses = allTransactions.filter((tx) => {
     if (tx.type !== 'EXPENSE') return false;
     if (budget.customCategoryId || budget.customCategoryName) {
@@ -207,7 +237,7 @@ export function calculateCategoryBudgetProgress(
       const monthExpenses = categoryExpenses.filter((tx) => tx.date.startsWith(currMonth));
       let monthSpent = 0;
       for (const exp of monthExpenses) {
-        monthSpent += calculateEffectiveExpense(exp, allRefunds);
+        monthSpent += calculateEffectiveExpense(exp, allRefunds, splitMap);
       }
 
       const availableInMonth = budget.monthlyLimitPaise + simCarryForward;
@@ -224,7 +254,7 @@ export function calculateCategoryBudgetProgress(
   const targetExpenses = categoryExpenses.filter((tx) => tx.date.startsWith(targetMonth));
   let spentPaise = 0;
   for (const exp of targetExpenses) {
-    spentPaise += calculateEffectiveExpense(exp, allRefunds);
+    spentPaise += calculateEffectiveExpense(exp, allRefunds, splitMap);
   }
 
   const effectiveLimitPaise = Math.max(0, budget.monthlyLimitPaise + carryForwardPaise);

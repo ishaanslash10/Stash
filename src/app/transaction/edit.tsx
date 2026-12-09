@@ -14,6 +14,7 @@ import { useFinancial } from '@/context/FinancialContext';
 import { ScreenEntranceContainer } from '@/components/AnimatedContainers';
 import { OthersDetailsCard } from '@/components/OthersDetailsCard';
 import { ScalePressable } from '@/components/ScalePressable';
+import { SplitExpenseCard } from '@/components/SplitExpenseCard';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
 import {
   buildSelectableCategoryOptions,
@@ -21,6 +22,8 @@ import {
   SelectableCategoryOption,
 } from '@/domain/categoryOptions';
 import { isValidCalendarDate } from '@/domain/dates';
+import { ExpenseSplitMode } from '@/domain/models';
+import { computeSplitShares, validateSplitInput } from '@/domain/splitMatching';
 import { triggerEaseInOutLayout } from '@/utils/animations';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -33,6 +36,8 @@ export default function EditTransactionScreen() {
     accounts,
     categories,
     customCategories,
+    expenseSplits,
+    splitPeopleHistory,
     updateTransaction,
     deleteCustomCategory,
     currencySymbol,
@@ -41,6 +46,9 @@ export default function EditTransactionScreen() {
     t,
   } = useFinancial();
   const tx = transactions.find((item) => item.id === txId);
+  const existingSplit = tx
+    ? expenseSplits.find((item) => item.expenseTransactionId === tx.id)
+    : undefined;
 
   const txMode: 'expense' | 'income' = tx?.type === 'INCOME' ? 'income' : 'expense';
   const categoryOptions = buildSelectableCategoryOptions({
@@ -81,6 +89,22 @@ export default function EditTransactionScreen() {
   });
   const [specificLabel, setSpecificLabel] = useState(() => tx?.specificLabel || '');
   const [note, setNote] = useState(() => tx?.note || '');
+  const [splitEnabled, setSplitEnabled] = useState(() => Boolean(existingSplit));
+  const [splitPersonName, setSplitPersonName] = useState(() => existingSplit?.personName || '');
+  const [splitPersonContactId, setSplitPersonContactId] = useState<string | undefined>(
+    () => existingSplit?.personContactId
+  );
+  const [splitMode, setSplitMode] = useState<ExpenseSplitMode>(() => {
+    if (!existingSplit) return 'equal';
+    const eq = computeSplitShares({
+      totalAmountPaise: existingSplit.totalAmountPaise,
+      mode: 'equal',
+    });
+    return eq.friendShareAmountPaise === existingSplit.friendShareAmountPaise ? 'equal' : 'custom';
+  });
+  const [splitFriendShareInput, setSplitFriendShareInput] = useState(() =>
+    existingSplit ? toInputAmount(existingSplit.friendShareAmountPaise) : ''
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!tx) {
@@ -170,6 +194,48 @@ export default function EditTransactionScreen() {
           })
         : undefined;
 
+    let splitPayload:
+      | {
+          personName: string;
+          personContactId?: string;
+          mode: ExpenseSplitMode;
+          friendShareAmountPaise?: number;
+        }
+      | null
+      | undefined;
+
+    if (tx.type === 'EXPENSE') {
+      if (splitEnabled) {
+        const customFriendPaise =
+          splitMode === 'custom' ? toBasePaise(splitFriendShareInput) : undefined;
+        const validation = validateSplitInput({
+          personName: splitPersonName,
+          totalAmountPaise: paise,
+          mode: splitMode,
+          customFriendSharePaise: customFriendPaise,
+        });
+        if (!validation.valid) {
+          Alert.alert(
+            t('txEdit.updateFailed'),
+            t(
+              validation.errorCode === 'MISSING_PERSON'
+                ? 'split.validationPersonRequired'
+                : 'split.validationShareInvalid'
+            )
+          );
+          return;
+        }
+        splitPayload = {
+          personName: splitPersonName,
+          personContactId: splitPersonContactId,
+          mode: splitMode,
+          friendShareAmountPaise: customFriendPaise,
+        };
+      } else if (existingSplit) {
+        splitPayload = null;
+      }
+    }
+
     try {
       setIsSubmitting(true);
       await updateTransaction(tx.id, {
@@ -184,6 +250,7 @@ export default function EditTransactionScreen() {
           resolvedCategory?.customCategoryNameToPersist ?? resolvedCategory?.customCategoryName,
         specificLabel: resolvedCategory?.specificLabel,
         note: note.trim() || undefined,
+        split: splitPayload,
       });
       router.back();
     } catch (err: any) {
@@ -388,6 +455,24 @@ export default function EditTransactionScreen() {
                   onChangeSpecificLabel={setSpecificLabel}
                 />
               </View>
+            )}
+
+            {tx.type === 'EXPENSE' && (
+              <SplitExpenseCard
+                enabled={splitEnabled}
+                onToggleEnabled={setSplitEnabled}
+                totalAmountPaise={toBasePaise(amountInput)}
+                personName={splitPersonName}
+                onChangePersonName={setSplitPersonName}
+                personContactId={splitPersonContactId}
+                onChangePersonContactId={setSplitPersonContactId}
+                mode={splitMode}
+                onChangeMode={setSplitMode}
+                friendShareInput={splitFriendShareInput}
+                onChangeFriendShareInput={setSplitFriendShareInput}
+                recentPeople={splitPeopleHistory}
+                containerStyle={{ marginBottom: 24 }}
+              />
             )}
 
             {/* Note */}

@@ -47,6 +47,8 @@ export interface Transaction {
   customCategoryId?: string; // Optional user-created custom category ID
   customCategoryName?: string; // Snapshot of custom category name (survives custom category deletion)
   specificLabel?: string; // Optional specific store / person / label for "Other" or custom transactions
+  settledSplitId?: string; // Primary split settled when this INCOME settled a friend's split
+  splitSettledAmountPaise?: number; // Total minor units on this INCOME applied toward settling splits (excluded from personal income)
   createdAt: string;
   updatedAt: string;
 }
@@ -158,4 +160,52 @@ export interface PendingTransaction {
   reviewedAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type ExpenseSplitStatus = 'open' | 'partial' | 'settled';
+export type ExpenseSplitMode = 'equal' | 'custom';
+
+export interface ExpenseSplit {
+  id: string;
+  expenseTransactionId: string;
+  personName: string;
+  personContactId?: string;
+  totalAmountPaise: number;
+  friendShareAmountPaise: number;
+  userShareAmountPaise: number;
+  settledAmountPaise: number;
+  status: ExpenseSplitStatus;
+  createdAt: string;
+  settledAt?: string;
+}
+
+export interface ExpenseSplitInput {
+  personName: string;
+  personContactId?: string;
+  mode: ExpenseSplitMode;
+  /** Required when mode === 'custom'; ignored when mode === 'equal'. */
+  friendShareAmountPaise?: number;
+}
+
+export interface PersonOpenSplitItem {
+  split: ExpenseSplit;
+  remainingPaise: number;
+  expenseDescription: string;
+  expenseDate: string;
+  expenseCategoryName?: string;
+}
+
+export interface PersonOpenSplitSummary {
+  personKey: string;
+  personName: string;
+  personContactId?: string;
+  totalOwedPaise: number;
+  openCount: number;
+  latestCreatedAt: string;
+  items: PersonOpenSplitItem[];
+}
+
+export interface RepaymentMatch {
+  summary: PersonOpenSplitSummary;
+  matchedCandidate: string;
 }

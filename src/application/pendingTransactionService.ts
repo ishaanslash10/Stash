@@ -12,6 +12,7 @@ import { parseIndianTransactionNotification } from '@/domain/notificationParser'
 import { AccountRepository } from '@/data/repositories/accountRepository';
 import { CategoryRepository } from '@/data/repositories/categoryRepository';
 import { PendingTransactionRepository } from '@/data/repositories/pendingTransactionRepository';
+import { SplitRepository } from '@/data/repositories/splitRepository';
 
 export type NotificationIngestOutcome = 'queued' | 'duplicate' | 'ignored';
 
@@ -28,7 +29,8 @@ export class PendingTransactionService {
   constructor(
     private pendingRepo: PendingTransactionRepository,
     private accountRepo: AccountRepository,
-    private categoryRepo: CategoryRepository
+    private categoryRepo: CategoryRepository,
+    private splitRepo?: SplitRepository
   ) {}
 
   async getPendingTransactions(): Promise<PendingTransaction[]> {
@@ -151,6 +153,7 @@ export class PendingTransactionService {
     amountPaise?: number;
     date?: string;
     note?: string;
+    settleSplitPersonName?: string;
   }): Promise<Transaction> {
     const existing = await this.pendingRepo.getById(params.pendingId);
     if (!existing) {
@@ -220,6 +223,21 @@ export class PendingTransactionService {
     };
 
     await this.pendingRepo.approveAtomically(existing.id, transaction);
+    if (
+      txType === 'INCOME' &&
+      params.settleSplitPersonName?.trim() &&
+      this.splitRepo
+    ) {
+      const settlement = await this.splitRepo.applyRepaymentToPersonSplits({
+        personName: params.settleSplitPersonName,
+        repaymentAmountPaise: transaction.amountPaise,
+        incomeTransactionId: transaction.id,
+      });
+      if (settlement.appliedPaise > 0) {
+        transaction.settledSplitId = settlement.primarySplitId;
+        transaction.splitSettledAmountPaise = settlement.appliedPaise;
+      }
+    }
     return transaction;
   }
 

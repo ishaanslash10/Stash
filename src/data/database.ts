@@ -218,6 +218,56 @@ export async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
     });
   }
 
+  // Migration 4: Split expenses & smart repayment matching
+  if (!appliedVersions.has(4)) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS expense_splits (
+          id TEXT PRIMARY KEY,
+          expense_transaction_id TEXT NOT NULL UNIQUE,
+          person_name TEXT NOT NULL,
+          person_contact_id TEXT,
+          total_amount INTEGER NOT NULL CHECK (total_amount > 0),
+          friend_share_amount INTEGER NOT NULL CHECK (friend_share_amount > 0),
+          user_share_amount INTEGER NOT NULL CHECK (user_share_amount >= 0),
+          settled_amount INTEGER NOT NULL DEFAULT 0 CHECK (settled_amount >= 0),
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'partial', 'settled')),
+          created_at TEXT NOT NULL,
+          settled_at TEXT,
+          FOREIGN KEY (expense_transaction_id) REFERENCES transactions (id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_expense_splits_status
+          ON expense_splits (status, created_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_expense_splits_person_nocase
+          ON expense_splits (LOWER(TRIM(person_name)));
+
+        CREATE TABLE IF NOT EXISTS split_repayments (
+          id TEXT PRIMARY KEY,
+          income_transaction_id TEXT NOT NULL,
+          expense_split_id TEXT NOT NULL,
+          amount_paise INTEGER NOT NULL CHECK (amount_paise > 0),
+          created_at TEXT NOT NULL,
+          FOREIGN KEY (income_transaction_id) REFERENCES transactions (id) ON DELETE CASCADE,
+          FOREIGN KEY (expense_split_id) REFERENCES expense_splits (id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_split_repayments_income
+          ON split_repayments (income_transaction_id);
+
+        CREATE INDEX IF NOT EXISTS idx_split_repayments_split
+          ON split_repayments (expense_split_id);
+
+        ALTER TABLE transactions ADD COLUMN settled_split_id TEXT;
+        ALTER TABLE transactions ADD COLUMN split_settled_amount_paise INTEGER NOT NULL DEFAULT 0;
+
+        INSERT INTO schema_migrations (version, applied_at)
+        VALUES (4, datetime('now'));
+      `);
+    });
+  }
+
   // Check if starter data should be seeded
   await seedDefaultDataIfEmpty(db);
 }
@@ -332,6 +382,8 @@ export async function seedDefaultDataIfEmpty(
 export async function resetDatabaseToDemo(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM split_repayments;
+      DELETE FROM expense_splits;
       DELETE FROM pending_transactions;
       DELETE FROM refunds;
       DELETE FROM transactions;
@@ -351,6 +403,8 @@ export async function resetDatabaseToDemo(db: SQLite.SQLiteDatabase): Promise<vo
 export async function clearAllUserData(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.execAsync(`
+      DELETE FROM split_repayments;
+      DELETE FROM expense_splits;
       DELETE FROM pending_transactions;
       DELETE FROM refunds;
       DELETE FROM transactions;

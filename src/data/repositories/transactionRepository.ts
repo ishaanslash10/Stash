@@ -15,6 +15,8 @@ interface TransactionRow {
   custom_category_id?: string | null;
   custom_category_name?: string | null;
   specific_label?: string | null;
+  settled_split_id?: string | null;
+  split_settled_amount_paise?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -33,6 +35,11 @@ function mapRowToTransaction(row: TransactionRow): Transaction {
     customCategoryId: row.custom_category_id || undefined,
     customCategoryName: row.custom_category_name || undefined,
     specificLabel: row.specific_label || undefined,
+    settledSplitId: row.settled_split_id || undefined,
+    splitSettledAmountPaise:
+      row.split_settled_amount_paise && row.split_settled_amount_paise > 0
+        ? row.split_settled_amount_paise
+        : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -40,6 +47,7 @@ function mapRowToTransaction(row: TransactionRow): Transaction {
 
 export class TransactionRepository {
   private metaColumnsPromise: Promise<boolean> | null = null;
+  private splitColumnsPromise: Promise<boolean> | null = null;
 
   constructor(private db: SQLiteDatabase) {}
 
@@ -55,6 +63,71 @@ export class TransactionRepository {
       }
     }
     return this.metaColumnsPromise;
+  }
+
+  private hasSplitColumns(): Promise<boolean> {
+    if (!this.splitColumnsPromise) {
+      if (typeof this.db.getAllAsync !== 'function') {
+        this.splitColumnsPromise = Promise.resolve(false);
+      } else {
+        this.splitColumnsPromise = this.db
+          .getAllAsync<{ name: string }>('PRAGMA table_info(transactions);')
+          .then((cols) => cols.some((c) => c.name === 'split_settled_amount_paise'))
+          .catch(() => false);
+      }
+    }
+    return this.splitColumnsPromise;
+  }
+
+  private getInsertColumns(hasMeta: boolean, hasSplit: boolean): { cols: string; placeholders: string } {
+    const colList = [
+      'id',
+      'type',
+      'amount_paise',
+      'date',
+      'description',
+      'note',
+      'account_id',
+      'to_account_id',
+      'category_id',
+    ];
+    if (hasMeta) {
+      colList.push('custom_category_id', 'custom_category_name', 'specific_label');
+    }
+    if (hasSplit) {
+      colList.push('settled_split_id', 'split_settled_amount_paise');
+    }
+    colList.push('created_at', 'updated_at');
+    return {
+      cols: colList.join(', '),
+      placeholders: colList.map(() => '?').join(', '),
+    };
+  }
+
+  private buildInsertParams(tx: Transaction, hasMeta: boolean, hasSplit: boolean): (string | number | null)[] {
+    const params: (string | number | null)[] = [
+      tx.id,
+      tx.type,
+      tx.amountPaise,
+      tx.date,
+      tx.description,
+      tx.note || null,
+      tx.accountId,
+      tx.toAccountId || null,
+      tx.categoryId || null,
+    ];
+    if (hasMeta) {
+      params.push(
+        tx.customCategoryId || null,
+        tx.customCategoryName || null,
+        tx.specificLabel || null
+      );
+    }
+    if (hasSplit) {
+      params.push(tx.settledSplitId || null, tx.splitSettledAmountPaise ?? 0);
+    }
+    params.push(tx.createdAt, tx.updatedAt);
+    return params;
   }
 
   async getAll(filter?: TransactionFilter): Promise<Transaction[]> {
@@ -113,43 +186,12 @@ export class TransactionRepository {
   }
 
   async create(tx: Transaction): Promise<void> {
-    const hasMeta = await this.hasMetaColumns();
-    const insertCols = hasMeta
-      ? 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, custom_category_id, custom_category_name, specific_label, created_at, updated_at'
-      : 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at';
-    const selectVals = hasMeta
-      ? '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
-      : '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
-    const baseParams = hasMeta
-      ? [
-          tx.id,
-          tx.type,
-          tx.amountPaise,
-          tx.date,
-          tx.description,
-          tx.note || null,
-          tx.accountId,
-          tx.toAccountId || null,
-          tx.categoryId || null,
-          tx.customCategoryId || null,
-          tx.customCategoryName || null,
-          tx.specificLabel || null,
-          tx.createdAt,
-          tx.updatedAt,
-        ]
-      : [
-          tx.id,
-          tx.type,
-          tx.amountPaise,
-          tx.date,
-          tx.description,
-          tx.note || null,
-          tx.accountId,
-          tx.toAccountId || null,
-          tx.categoryId || null,
-          tx.createdAt,
-          tx.updatedAt,
-        ];
+    const [hasMeta, hasSplit] = await Promise.all([
+      this.hasMetaColumns(),
+      this.hasSplitColumns(),
+    ]);
+    const { cols: insertCols, placeholders: selectVals } = this.getInsertColumns(hasMeta, hasSplit);
+    const baseParams = this.buildInsertParams(tx, hasMeta, hasSplit);
 
     const result = await this.db.runAsync(
       `INSERT INTO transactions (${insertCols})
@@ -197,45 +239,13 @@ export class TransactionRepository {
 
   async createAtomically(transactions: Transaction[]): Promise<void> {
     if (transactions.length === 0) return;
-    const hasMeta = await this.hasMetaColumns();
-    const cols = hasMeta
-      ? 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, custom_category_id, custom_category_name, specific_label, created_at, updated_at'
-      : 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at';
-    const rowPlaceholders = transactions
-      .map(() => (hasMeta ? '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' : '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'))
-      .join(', ');
-    const values = transactions.flatMap((tx) =>
-      hasMeta
-        ? [
-            tx.id,
-            tx.type,
-            tx.amountPaise,
-            tx.date,
-            tx.description,
-            tx.note || null,
-            tx.accountId,
-            tx.toAccountId || null,
-            tx.categoryId || null,
-            tx.customCategoryId || null,
-            tx.customCategoryName || null,
-            tx.specificLabel || null,
-            tx.createdAt,
-            tx.updatedAt,
-          ]
-        : [
-            tx.id,
-            tx.type,
-            tx.amountPaise,
-            tx.date,
-            tx.description,
-            tx.note || null,
-            tx.accountId,
-            tx.toAccountId || null,
-            tx.categoryId || null,
-            tx.createdAt,
-            tx.updatedAt,
-          ]
-    );
+    const [hasMeta, hasSplit] = await Promise.all([
+      this.hasMetaColumns(),
+      this.hasSplitColumns(),
+    ]);
+    const { cols, placeholders } = this.getInsertColumns(hasMeta, hasSplit);
+    const rowPlaceholders = transactions.map(() => `(${placeholders})`).join(', ');
+    const values = transactions.flatMap((tx) => this.buildInsertParams(tx, hasMeta, hasSplit));
     const result = await this.db.runAsync(
       `WITH incoming (${cols})
        AS (VALUES ${rowPlaceholders})
@@ -277,36 +287,45 @@ export class TransactionRepository {
   }
 
   async update(tx: Transaction): Promise<void> {
-    const hasMeta = await this.hasMetaColumns();
-    const setClause = hasMeta
-      ? 'SET type = ?, amount_paise = ?, date = ?, description = ?, note = ?, account_id = ?, to_account_id = ?, category_id = ?, custom_category_id = ?, custom_category_name = ?, specific_label = ?, updated_at = ?'
-      : 'SET type = ?, amount_paise = ?, date = ?, description = ?, note = ?, account_id = ?, to_account_id = ?, category_id = ?, updated_at = ?';
-    const setParams = hasMeta
-      ? [
-          tx.type,
-          tx.amountPaise,
-          tx.date,
-          tx.description,
-          tx.note || null,
-          tx.accountId,
-          tx.toAccountId || null,
-          tx.categoryId || null,
-          tx.customCategoryId || null,
-          tx.customCategoryName || null,
-          tx.specificLabel || null,
-          tx.updatedAt,
-        ]
-      : [
-          tx.type,
-          tx.amountPaise,
-          tx.date,
-          tx.description,
-          tx.note || null,
-          tx.accountId,
-          tx.toAccountId || null,
-          tx.categoryId || null,
-          tx.updatedAt,
-        ];
+    const [hasMeta, hasSplit] = await Promise.all([
+      this.hasMetaColumns(),
+      this.hasSplitColumns(),
+    ]);
+    const assignments = [
+      'type = ?',
+      'amount_paise = ?',
+      'date = ?',
+      'description = ?',
+      'note = ?',
+      'account_id = ?',
+      'to_account_id = ?',
+      'category_id = ?',
+    ];
+    const setParams: (string | number | null)[] = [
+      tx.type,
+      tx.amountPaise,
+      tx.date,
+      tx.description,
+      tx.note || null,
+      tx.accountId,
+      tx.toAccountId || null,
+      tx.categoryId || null,
+    ];
+    if (hasMeta) {
+      assignments.push('custom_category_id = ?', 'custom_category_name = ?', 'specific_label = ?');
+      setParams.push(
+        tx.customCategoryId || null,
+        tx.customCategoryName || null,
+        tx.specificLabel || null
+      );
+    }
+    if (hasSplit) {
+      assignments.push('settled_split_id = ?', 'split_settled_amount_paise = ?');
+      setParams.push(tx.settledSplitId || null, tx.splitSettledAmountPaise ?? 0);
+    }
+    assignments.push('updated_at = ?');
+    setParams.push(tx.updatedAt);
+    const setClause = `SET ${assignments.join(', ')}`;
 
     const result = await this.db.runAsync(
       `UPDATE transactions

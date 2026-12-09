@@ -5,6 +5,7 @@ import { BudgetRepository, buildBudgetKey } from '@/data/repositories/budgetRepo
 import { CategoryRepository } from '@/data/repositories/categoryRepository';
 import { TransactionRepository } from '@/data/repositories/transactionRepository';
 import { RefundRepository } from '@/data/repositories/refundRepository';
+import { SplitRepository } from '@/data/repositories/splitRepository';
 
 export interface BudgetCustomMeta {
   customCategoryId?: string;
@@ -17,7 +18,8 @@ export class BudgetService {
     private budgetRepo: BudgetRepository,
     private categoryRepo: CategoryRepository,
     private txRepo: TransactionRepository,
-    private refundRepo: RefundRepository
+    private refundRepo: RefundRepository,
+    private splitRepo?: SplitRepository
   ) {}
 
   async getAllBudgets(): Promise<Budget[]> {
@@ -116,6 +118,7 @@ export class BudgetService {
     const categories = await this.categoryRepo.getAll();
     const transactions = await this.txRepo.getAll();
     const refunds = await this.refundRepo.getAll();
+    const splits = this.splitRepo ? await this.splitRepo.getAll() : [];
 
     const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
@@ -134,7 +137,8 @@ export class BudgetService {
         icon,
         targetMonth,
         transactions,
-        refunds
+        refunds,
+        splits
       );
     });
   }
