@@ -4,17 +4,19 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
   TextInput,
-  Modal,
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
+import { ScreenEntranceContainer } from '@/components/AnimatedContainers';
+import { BottomSheetModal } from '@/components/BottomSheetModal';
+import { ScalePressable } from '@/components/ScalePressable';
 import { useFinancial } from '@/context/FinancialContext';
 import { Category, CategoryType } from '@/domain/models';
 import { isCategoryCompatibleWithTransaction } from '@/domain/categoryCompatibility';
+import { triggerEaseInOutLayout } from '@/utils/animations';
 import { Ionicons } from '@expo/vector-icons';
 
 const ICONS_LIST: (keyof typeof Ionicons.glyphMap)[] = [
@@ -117,27 +119,30 @@ export default function CategoriesScreen() {
   return (
     <View style={styles.screenWrapper}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <View style={styles.centerContainer}>
+        <ScreenEntranceContainer style={styles.centerContainer}>
           {/* Header */}
           <View style={styles.header}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <ScalePressable activeScale={0.92} onPress={() => router.back()} style={styles.backButton}>
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
-            </TouchableOpacity>
+            </ScalePressable>
             <View>
               <Text style={styles.headerTitle}>Categories</Text>
               <Text style={styles.headerSubtitle}>ORGANIZE CASHFLOW</Text>
             </View>
-            <TouchableOpacity
+            <ScalePressable
+              activeScale={0.92}
               style={styles.addButton}
-              onPress={() => setIsAdding(!isAdding)}
-              activeOpacity={0.8}
+              onPress={() => {
+                triggerEaseInOutLayout();
+                setIsAdding(!isAdding);
+              }}
             >
               <Ionicons
                 name={isAdding ? 'close' : 'add'}
                 size={22}
                 color={Colors.background}
               />
-            </TouchableOpacity>
+            </ScalePressable>
           </View>
 
           <ScrollView
@@ -163,14 +168,14 @@ export default function CategoriesScreen() {
                   {(['EXPENSE', 'INCOME', 'BOTH'] as const).map((t) => {
                     const isSelected = newCatType === t;
                     return (
-                      <TouchableOpacity
+                      <ScalePressable
                         key={t}
+                        activeScale={0.96}
                         style={[
                           styles.typePill,
                           isSelected && styles.typePillSelected,
                         ]}
                         onPress={() => setNewCatType(t)}
-                        activeOpacity={0.8}
                       >
                         <Text
                           style={[
@@ -180,7 +185,7 @@ export default function CategoriesScreen() {
                         >
                           {t}
                         </Text>
-                      </TouchableOpacity>
+                      </ScalePressable>
                     );
                   })}
                 </View>
@@ -192,8 +197,9 @@ export default function CategoriesScreen() {
                     {ICONS_LIST.map((ic) => {
                       const isSelected = newCatIcon === ic;
                       return (
-                        <TouchableOpacity
+                        <ScalePressable
                           key={ic}
+                          activeScale={0.92}
                           style={[styles.iconChoice, isSelected && styles.iconChoiceSelected]}
                           onPress={() => setNewCatIcon(ic)}
                         >
@@ -202,32 +208,31 @@ export default function CategoriesScreen() {
                             size={18}
                             color={isSelected ? Colors.background : Colors.textPrimary}
                           />
-                        </TouchableOpacity>
+                        </ScalePressable>
                       );
                     })}
                   </View>
                 </ScrollView>
 
-                <TouchableOpacity
+                <ScalePressable
                   style={[styles.saveButton, isSubmitting && styles.buttonDisabled]}
                   onPress={handleCreate}
                   disabled={isSubmitting}
-                  activeOpacity={0.85}
                 >
                   <Text style={styles.saveButtonText}>
                     {isSubmitting ? 'Creating...' : 'Create Category'}
                   </Text>
-                </TouchableOpacity>
+                </ScalePressable>
               </View>
             )}
 
             {/* Category List */}
             {categories.map((cat) => {
               return (
-                <TouchableOpacity
+                <ScalePressable
                   key={cat.id}
+                  activeScale={0.985}
                   style={styles.categoryCard}
-                  activeOpacity={0.75}
                   onPress={() => {
                     setSelectedCategory(cat);
                     setRenameInput(cat.name);
@@ -252,25 +257,20 @@ export default function CategoriesScreen() {
                     size={18}
                     color={Colors.textSecondary}
                   />
-                </TouchableOpacity>
+                </ScalePressable>
               );
             })}
           </ScrollView>
 
           {/* Options Sheet Modal */}
-          {selectedCategory && (
-            <Modal
-              transparent
-              animationType="fade"
-              visible={!!selectedCategory}
-              onRequestClose={() => setSelectedCategory(null)}
-            >
-              <TouchableOpacity
-                style={styles.modalOverlay}
-                activeOpacity={1}
-                onPress={() => setSelectedCategory(null)}
-              >
-                <View style={styles.modalContent} onStartShouldSetResponder={() => true}>
+          <BottomSheetModal
+            visible={!!selectedCategory}
+            onClose={() => setSelectedCategory(null)}
+            sheetStyle={styles.modalContent}
+          >
+            {(requestClose) =>
+              selectedCategory ? (
+                <View style={styles.sheetInner}>
                   <View style={styles.modalHeader}>
                     <Text style={styles.modalTitle}>{selectedCategory.name}</Text>
                     <Text style={styles.modalSubtitle}>CATEGORY OPTIONS</Text>
@@ -284,21 +284,26 @@ export default function CategoriesScreen() {
                         onChangeText={setRenameInput}
                         autoFocus
                       />
-                      <TouchableOpacity style={styles.saveButton} onPress={handleSaveRename}>
+                      <ScalePressable style={styles.saveButton} onPress={handleSaveRename}>
                         <Text style={styles.saveButtonText}>Save Name</Text>
-                      </TouchableOpacity>
+                      </ScalePressable>
                     </View>
                   ) : (
                     <View style={styles.modalActions}>
-                      <TouchableOpacity
+                      <ScalePressable
+                        activeScale={0.98}
                         style={styles.modalActionItem}
-                        onPress={() => setIsRenameMode(true)}
+                        onPress={() => {
+                          triggerEaseInOutLayout();
+                          setIsRenameMode(true);
+                        }}
                       >
                         <Ionicons name="pencil-outline" size={20} color={Colors.accent} />
                         <Text style={styles.modalActionText}>Rename Category</Text>
-                      </TouchableOpacity>
+                      </ScalePressable>
 
-                      <TouchableOpacity
+                      <ScalePressable
+                        activeScale={0.98}
                         style={styles.modalActionItem}
                         onPress={() => handleDeleteSafely(selectedCategory)}
                       >
@@ -306,21 +311,21 @@ export default function CategoriesScreen() {
                         <Text style={[styles.modalActionText, { color: Colors.error }]}>
                           Delete Category
                         </Text>
-                      </TouchableOpacity>
+                      </ScalePressable>
                     </View>
                   )}
 
-                  <TouchableOpacity
+                  <ScalePressable
                     style={styles.cancelModalButton}
-                    onPress={() => setSelectedCategory(null)}
+                    onPress={requestClose}
                   >
                     <Text style={styles.cancelModalButtonText}>Cancel</Text>
-                  </TouchableOpacity>
+                  </ScalePressable>
                 </View>
-              </TouchableOpacity>
-            </Modal>
-          )}
-        </View>
+              ) : null
+            }
+          </BottomSheetModal>
+        </ScreenEntranceContainer>
       </SafeAreaView>
     </View>
   );
@@ -498,19 +503,11 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
   modalContent: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
     backgroundColor: Colors.cardBackground,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
     padding: 24,
+  },
+  sheetInner: {
     gap: 16,
   },
   modalHeader: {

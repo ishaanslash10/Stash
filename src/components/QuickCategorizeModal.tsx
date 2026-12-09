@@ -1,26 +1,28 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Animated,
-  Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
-import { MaxContentWidth } from '@/constants/theme';
+import { BottomSheetModal } from '@/components/BottomSheetModal';
+import { OthersDetailsCard } from '@/components/OthersDetailsCard';
 import { ScalePressable } from '@/components/ScalePressable';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
-import { isCategoryCompatibleWithTransaction } from '@/domain/categoryCompatibility';
+import {
+  buildSelectableCategoryOptions,
+  resolveCategorySelectionForSave,
+  SelectableCategoryOption,
+} from '@/domain/categoryOptions';
 import { PendingTransaction } from '@/domain/models';
 import { useFinancial } from '@/context/FinancialContext';
 import { resolveCategoryIcon } from './StashNativeScreens';
 import { TablerIcon } from './TablerIcon';
+import { triggerEaseInOutLayout } from '@/utils/animations';
 
 const lime = '#c5f277';
 const dark = '#0b0b0f';
@@ -51,17 +53,22 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
   const {
     accounts,
     categories,
+    customCategories,
     formatMoney,
     approvePendingTransaction,
     dismissPendingTransaction,
+    deleteCustomCategory,
     pendingTransactions,
     t,
   } = useFinancial();
 
+  const txMode = item.parsedType === 'INCOME' ? 'income' : 'expense';
   const selectableAccounts = getSelectableAccounts(accounts);
-  const compatibleCategories = categories.filter((c) =>
-    isCategoryCompatibleWithTransaction(c.type, item.parsedType)
-  );
+  const categoryOptions = buildSelectableCategoryOptions({
+    categories,
+    customCategories,
+    mode: txMode,
+  });
 
   const [description, setDescription] = useState(item.parsedMerchant);
   const [selectedAccountId, setSelectedAccountId] = useState(() => {
@@ -73,15 +80,17 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
     }
     return selectableAccounts.find((a) => a.type === 'BANK')?.id ?? selectableAccounts[0]?.id ?? '';
   });
-  const [selectedCategoryId, setSelectedCategoryId] = useState(() => {
+  const [selectedCategoryKey, setSelectedCategoryKey] = useState(() => {
     if (
       item.suggestedCategoryId &&
-      compatibleCategories.some((cat) => cat.id === item.suggestedCategoryId)
+      categoryOptions.some((opt) => opt.key === item.suggestedCategoryId)
     ) {
       return item.suggestedCategoryId;
     }
-    return compatibleCategories[0]?.id ?? '';
+    return categoryOptions[0]?.key ?? '';
   });
+  const [customCategoryName, setCustomCategoryName] = useState('');
+  const [specificLabel, setSpecificLabel] = useState('');
   const [showRaw, setShowRaw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [itemOpacity] = useState(() => new Animated.Value(0));
@@ -102,13 +111,55 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
     ]).start();
   }, [itemOpacity, itemTranslateX]);
 
+  const selectedOption =
+    categoryOptions.find((opt) => opt.key === selectedCategoryKey) ??
+    categoryOptions.find((opt) => opt.categoryId === selectedCategoryKey);
+
+  const handleSelectCategory = (key: string) => {
+    triggerEaseInOutLayout();
+    setSelectedCategoryKey(key);
+  };
+
+  const handleDeleteCustomCategory = (opt: SelectableCategoryOption) => {
+    if (!opt.customCategoryId) return;
+    Alert.alert(
+      t('tx.deleteCustomCategoryTitle', { name: opt.label }),
+      t('tx.deleteCustomCategoryMsg', { name: opt.label }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
+          style: 'destructive',
+          onPress: () => {
+            void deleteCustomCategory(opt.customCategoryId!)
+              .then(() => {
+                if (selectedCategoryKey === opt.key) {
+                  setSelectedCategoryKey('cat-other');
+                }
+              })
+              .catch((err: any) =>
+                Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'))
+              );
+          },
+        },
+      ]
+    );
+  };
+
   const handleApprove = async () => {
     if (busy) return;
     if (!selectedAccountId) {
       Alert.alert(t('pending.missingAccountTitle'), t('pending.missingAccountMsg'));
       return;
     }
-    if (item.parsedType === 'EXPENSE' && !selectedCategoryId) {
+    const resolvedSelection = resolveCategorySelectionForSave({
+      selectedOptionKey: selectedCategoryKey,
+      options: categoryOptions,
+      customCategoryInput: customCategoryName,
+      specificLabelInput: specificLabel,
+      mode: txMode,
+    });
+    if (item.parsedType === 'EXPENSE' && !resolvedSelection.categoryId) {
       Alert.alert(t('pending.missingCategoryTitle'), t('pending.missingCategoryMsg'));
       return;
     }
@@ -119,8 +170,15 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
       await approvePendingTransaction({
         pendingId: item.id,
         accountId: selectedAccountId,
-        categoryId: selectedCategoryId || undefined,
-        description: description.trim() || item.parsedMerchant,
+        categoryId: resolvedSelection.categoryId || undefined,
+        customCategoryId: resolvedSelection.customCategoryId,
+        customCategoryName:
+          resolvedSelection.customCategoryNameToPersist ?? resolvedSelection.customCategoryName,
+        specificLabel: resolvedSelection.specificLabel,
+        description:
+          description.trim() ||
+          resolvedSelection.specificLabel ||
+          item.parsedMerchant,
       });
     } catch (err: any) {
       Alert.alert(t('pending.actionFailed'), err?.message || t('common.tryAgainLater'));
@@ -159,28 +217,30 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
         <View style={styles.headerActions}>
           {queueTotal > 1 && (
             <View style={styles.queueNav}>
-              <TouchableOpacity
+              <ScalePressable
+                activeScale={0.9}
                 onPress={() => cycleQueue(-1)}
                 hitSlop={8}
                 accessibilityRole="button"
               >
                 <TablerIcon name="chevron-left" size={16} color={lime} />
-              </TouchableOpacity>
+              </ScalePressable>
               <Text style={styles.queueCounter}>
                 {t('pending.queueProgress', { current: queueIndex + 1, total: queueTotal })}
               </Text>
-              <TouchableOpacity
+              <ScalePressable
+                activeScale={0.9}
                 onPress={() => cycleQueue(1)}
                 hitSlop={8}
                 accessibilityRole="button"
               >
                 <TablerIcon name="chevron-right" size={16} color={lime} />
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
           )}
-          <TouchableOpacity onPress={onClose} hitSlop={8} style={styles.closeBtn}>
+          <ScalePressable onPress={onClose} hitSlop={8} style={styles.closeBtn}>
             <Text style={styles.closeBtnText}>{t('common.close')}</Text>
-          </TouchableOpacity>
+          </ScalePressable>
         </View>
       </View>
 
@@ -211,14 +271,18 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
           </View>
           <Text style={styles.amountText}>{formatMoney(item.parsedAmountPaise)}</Text>
 
-          <TouchableOpacity
-            onPress={() => setShowRaw((prev) => !prev)}
+          <ScalePressable
+            activeScale={0.96}
+            onPress={() => {
+              triggerEaseInOutLayout();
+              setShowRaw((prev) => !prev);
+            }}
             style={styles.rawToggle}
           >
             <Text style={styles.rawToggleText}>
               {showRaw ? t('pending.rawPreviewHide') : t('pending.rawPreviewShow')}
             </Text>
-          </TouchableOpacity>
+          </ScalePressable>
 
           {showRaw && (
             <View style={styles.rawBox}>
@@ -244,27 +308,57 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
         <View style={styles.section}>
           <Text style={styles.fieldLabel}>{t('pending.categoryLabel')}</Text>
           <View style={styles.chipsWrap}>
-            {compatibleCategories.map((cat) => {
-              const selected = selectedCategoryId === cat.id;
+            {categoryOptions.map((opt) => {
+              const selected = selectedCategoryKey === opt.key;
               return (
-                <TouchableOpacity
-                  key={cat.id}
-                  onPress={() => setSelectedCategoryId(cat.id)}
+                <ScalePressable
+                  key={opt.key}
+                  activeScale={0.96}
+                  onPress={() => handleSelectCategory(opt.key)}
+                  onLongPress={
+                    opt.isCustom ? () => handleDeleteCustomCategory(opt) : undefined
+                  }
                   style={[styles.chip, selected && styles.chipSelected]}
                 >
                   <TablerIcon
-                    name={resolveCategoryIcon(cat.iconName, cat.name, 'receipt')}
+                    name={opt.isCustom ? 'tag' : resolveCategoryIcon(opt.iconName, opt.label, 'receipt')}
                     size={16}
                     color={selected ? card : lime}
                     stroke={2}
                   />
                   <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
-                    {cat.name}
+                    {opt.label}
                   </Text>
-                </TouchableOpacity>
+                  {opt.isCustom ? (
+                    <ScalePressable
+                      activeScale={0.9}
+                      hitSlop={6}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        handleDeleteCustomCategory(opt);
+                      }}
+                      style={styles.chipRemoveBtn}
+                    >
+                      <TablerIcon
+                        name="x"
+                        size={12}
+                        color={selected ? card : muted}
+                        stroke={2.5}
+                      />
+                    </ScalePressable>
+                  ) : null}
+                </ScalePressable>
               );
             })}
           </View>
+          <OthersDetailsCard
+            showCustomCategoryInput={Boolean(selectedOption?.isOther)}
+            showSpecificLabelInput={Boolean(selectedOption?.isOther || selectedOption?.isCustom)}
+            customCategoryName={customCategoryName}
+            onChangeCustomCategoryName={setCustomCategoryName}
+            specificLabel={specificLabel}
+            onChangeSpecificLabel={setSpecificLabel}
+          />
         </View>
 
         {/* Account One-Tap Chips */}
@@ -274,8 +368,9 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
             {selectableAccounts.map((acc) => {
               const selected = selectedAccountId === acc.id;
               return (
-                <TouchableOpacity
+                <ScalePressable
                   key={acc.id}
+                  activeScale={0.96}
                   onPress={() => setSelectedAccountId(acc.id)}
                   style={[styles.chip, selected && styles.chipSelected]}
                 >
@@ -288,7 +383,7 @@ const QuickCategorizeForm: React.FC<QuickCategorizeFormProps> = ({
                   <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
                     {acc.name}
                   </Text>
-                </TouchableOpacity>
+                </ScalePressable>
               );
             })}
           </View>
@@ -341,10 +436,7 @@ export function QuickCategorizeModal() {
     closeQuickCategorize,
   } = useFinancial();
 
-  const [backdropOpacity] = useState(() => new Animated.Value(0));
-  const [sheetTranslateY] = useState(() => new Animated.Value(420));
   const [navDirection, setNavDirection] = useState<1 | -1>(1);
-  const isClosingRef = useRef(false);
 
   const matchedIndex = activePendingId
     ? pendingTransactions.findIndex((item) => item.id === activePendingId)
@@ -353,116 +445,32 @@ export function QuickCategorizeModal() {
   const activeItem = pendingTransactions[safeIndex];
   const visible = isQuickCategorizeOpen && Boolean(activeItem);
 
-  useEffect(() => {
-    if (!visible) return;
-    isClosingRef.current = false;
-    backdropOpacity.setValue(0);
-    sheetTranslateY.setValue(420);
-
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.spring(sheetTranslateY, {
-        toValue: 0,
-        damping: 22,
-        stiffness: 240,
-        mass: 0.9,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [visible, backdropOpacity, sheetTranslateY]);
-
-  const handleAnimatedClose = () => {
-    if (isClosingRef.current) return;
-    isClosingRef.current = true;
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 0,
-        duration: 150,
-        useNativeDriver: true,
-      }),
-      Animated.timing(sheetTranslateY, {
-        toValue: 420,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      isClosingRef.current = false;
-      closeQuickCategorize();
-    });
-  };
-
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      onRequestClose={handleAnimatedClose}
-    >
-      <View style={styles.modalRoot}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.backdropLayer, { opacity: backdropOpacity }]}>
-          <Pressable style={styles.scrimDismiss} onPress={handleAnimatedClose} />
-        </Animated.View>
-        <SafeAreaView style={styles.backdrop} edges={['bottom', 'left', 'right']} pointerEvents="box-none">
-          {activeItem ? (
-            <Animated.View
-              style={[
-                styles.sheetContainer,
-                { transform: [{ translateY: sheetTranslateY }] },
-              ]}
-            >
-              <QuickCategorizeForm
-                key={activeItem.id}
-                item={activeItem}
-                queueIndex={safeIndex}
-                queueTotal={pendingTransactions.length}
-                slideDirection={navDirection}
-                onSelectSibling={(id, dir) => {
-                  setNavDirection(dir);
-                  openQuickCategorize(id);
-                }}
-                onWillAdvance={() => setNavDirection(1)}
-                onClose={handleAnimatedClose}
-              />
-            </Animated.View>
-          ) : null}
-        </SafeAreaView>
-      </View>
-    </Modal>
+    <BottomSheetModal visible={visible} onClose={closeQuickCategorize} sheetStyle={styles.sheetContainer}>
+      {(requestClose) =>
+        activeItem ? (
+          <QuickCategorizeForm
+            key={activeItem.id}
+            item={activeItem}
+            queueIndex={safeIndex}
+            queueTotal={pendingTransactions.length}
+            slideDirection={navDirection}
+            onSelectSibling={(id, dir) => {
+              setNavDirection(dir);
+              openQuickCategorize(id);
+            }}
+            onWillAdvance={() => setNavDirection(1)}
+            onClose={requestClose}
+          />
+        ) : null
+      }
+    </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  modalRoot: {
-    flex: 1,
-  },
-  backdropLayer: {
-    backgroundColor: 'rgba(11, 11, 15, 0.82)',
-  },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  scrimDismiss: {
-    flex: 1,
-    width: '100%',
-  },
   sheetContainer: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
     maxHeight: '86%',
-    backgroundColor: dark,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: divider,
-    paddingHorizontal: 22,
-    paddingTop: 20,
-    paddingBottom: 22,
   },
   sheetBody: {
     width: '100%',
@@ -626,6 +634,11 @@ const styles = StyleSheet.create({
   },
   chipTextSelected: {
     color: card,
+  },
+  chipRemoveBtn: {
+    marginLeft: 2,
+    padding: 2,
+    borderRadius: 9999,
   },
   footerRow: {
     marginTop: 14,

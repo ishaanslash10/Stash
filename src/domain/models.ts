@@ -13,6 +13,7 @@ export interface Account {
 }
 
 export type CategoryType = 'EXPENSE' | 'INCOME' | 'BOTH';
+export type CustomCategoryType = 'expense' | 'income' | 'both';
 
 export interface Category {
   id: string;
@@ -22,6 +23,13 @@ export interface Category {
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CustomCategory {
+  id: string;
+  name: string;
+  type: CustomCategoryType;
+  createdAt: string;
 }
 
 export type TransactionType = 'INCOME' | 'EXPENSE' | 'TRANSFER';
@@ -36,6 +44,9 @@ export interface Transaction {
   accountId: string; // Destination for INCOME, Source for EXPENSE, Source for TRANSFER
   toAccountId?: string; // Destination for TRANSFER
   categoryId?: string; // Applicable for EXPENSE and optionally INCOME
+  customCategoryId?: string; // Optional user-created custom category ID
+  customCategoryName?: string; // Snapshot of custom category name (survives custom category deletion)
+  specificLabel?: string; // Optional specific store / person / label for "Other" or custom transactions
   createdAt: string;
   updatedAt: string;
 }
@@ -53,6 +64,8 @@ export interface Refund {
 export interface Budget {
   id: string;
   categoryId: string;
+  customCategoryId?: string;
+  customCategoryName?: string;
   monthlyLimitPaise: number; // Configured monthly limit
   rolloverEnabled: boolean;
   createdAt: string;
@@ -60,7 +73,10 @@ export interface Budget {
 }
 
 export interface BudgetProgress {
+  budgetId?: string;
   categoryId: string;
+  customCategoryId?: string;
+  customCategoryName?: string;
   categoryName: string;
   categoryIcon: string;
   month: string; // YYYY-MM

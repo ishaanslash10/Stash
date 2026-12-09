@@ -1,20 +1,16 @@
-import React, { ComponentRef, useEffect, useRef, useState } from 'react';
+import React, { ComponentRef, useRef, useState } from 'react';
 import {
-  Animated,
   Linking,
-  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
-import { BorderRadius, Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+import { BottomSheetModal } from '@/components/BottomSheetModal';
 import { ScalePressable } from '@/components/ScalePressable';
 import { TablerIcon } from '@/components/TablerIcon';
 import { useFinancial } from '@/context/FinancialContext';
@@ -33,13 +29,14 @@ const TOTAL_STEPS = 3;
  * Restricted Settings unlock (Android 13+), Notification Access, and Battery settings.
  */
 export function AutoCaptureSetupModal({ visible, onClose }: AutoCaptureSetupModalProps) {
-  if (!visible) {
-    return null;
-  }
-  return <AutoCaptureSetupSheet onClose={onClose} />;
+  return (
+    <BottomSheetModal visible={visible} onClose={onClose} sheetStyle={styles.sheetContainer}>
+      {(requestClose) => <AutoCaptureSetupSheet onRequestClose={requestClose} />}
+    </BottomSheetModal>
+  );
 }
 
-function AutoCaptureSetupSheet({ onClose }: { onClose: () => void }) {
+function AutoCaptureSetupSheet({ onRequestClose }: { onRequestClose: () => void }) {
   const {
     notificationPermissionGranted,
     openNotificationSettings,
@@ -51,52 +48,7 @@ function AutoCaptureSetupSheet({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState(0);
   const [pageWidth, setPageWidth] = useState(0);
   const [checking, setChecking] = useState(false);
-
-  const [backdropOpacity] = useState(() => new Animated.Value(0));
-  const [sheetTranslateY] = useState(() => new Animated.Value(420));
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
-  const isClosingRef = useRef(false);
-
-  useEffect(() => {
-    isClosingRef.current = false;
-    backdropOpacity.setValue(0);
-    sheetTranslateY.setValue(420);
-
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.spring(sheetTranslateY, {
-        toValue: 0,
-        damping: 22,
-        stiffness: 240,
-        mass: 0.9,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [backdropOpacity, sheetTranslateY]);
-
-  const handleAnimatedClose = () => {
-    if (isClosingRef.current) return;
-    isClosingRef.current = true;
-    Animated.parallel([
-      Animated.timing(backdropOpacity, {
-        toValue: 0,
-        duration: 150,
-        useNativeDriver: true,
-      }),
-      Animated.timing(sheetTranslateY, {
-        toValue: 420,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      isClosingRef.current = false;
-      onClose();
-    });
-  };
 
   const goToStep = (nextStep: number) => {
     const clamped = Math.max(0, Math.min(TOTAL_STEPS - 1, nextStep));
@@ -124,32 +76,14 @@ function AutoCaptureSetupSheet({ onClose }: { onClose: () => void }) {
         refreshNotificationPermission().catch(() => false),
         refreshCaptureDiagnostics().catch(() => undefined),
       ]);
-      handleAnimatedClose();
+      onRequestClose();
     } finally {
       setChecking(false);
     }
   };
 
   return (
-    <Modal
-      visible
-      transparent
-      animationType="none"
-      onRequestClose={handleAnimatedClose}
-    >
-      <View style={styles.modalRoot}>
-        <Animated.View
-          style={[StyleSheet.absoluteFill, styles.backdropLayer, { opacity: backdropOpacity }]}
-        >
-          <Pressable style={styles.scrimDismiss} onPress={handleAnimatedClose} />
-        </Animated.View>
-        <SafeAreaView style={styles.backdrop} edges={['bottom', 'left', 'right']} pointerEvents="box-none">
-          <Animated.View
-            style={[
-              styles.sheetContainer,
-              { transform: [{ translateY: sheetTranslateY }] },
-            ]}
-          >
+    <View style={styles.sheetBody}>
             {/* Header */}
             <View style={styles.headerRow}>
               <View style={{ flex: 1 }}>
@@ -163,7 +97,7 @@ function AutoCaptureSetupSheet({ onClose }: { onClose: () => void }) {
                     {t('capture.guideStepOf', { current: step + 1, total: TOTAL_STEPS })}
                   </Text>
                 </View>
-                <ScalePressable onPress={handleAnimatedClose} hitSlop={8} style={styles.closeBtn}>
+                <ScalePressable onPress={onRequestClose} hitSlop={8} style={styles.closeBtn}>
                   <Text style={styles.closeBtnText}>{t('common.close')}</Text>
                 </ScalePressable>
               </View>
@@ -317,8 +251,9 @@ function AutoCaptureSetupSheet({ onClose }: { onClose: () => void }) {
 
               <View style={styles.dotsRow}>
                 {[0, 1, 2].map((idx) => (
-                  <TouchableOpacity
+                  <ScalePressable
                     key={idx}
+                    activeScale={0.9}
                     onPress={() => goToStep(idx)}
                     hitSlop={8}
                     style={[styles.dot, step === idx && styles.dotActive]}
@@ -334,40 +269,18 @@ function AutoCaptureSetupSheet({ onClose }: { onClose: () => void }) {
                 <View style={styles.navBtnPlaceholder} />
               )}
             </View>
-          </Animated.View>
-        </SafeAreaView>
-      </View>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  modalRoot: {
-    flex: 1,
-  },
-  backdropLayer: {
-    backgroundColor: 'rgba(11, 11, 15, 0.82)',
-  },
-  backdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  scrimDismiss: {
-    flex: 1,
-    width: '100%',
-  },
   sheetContainer: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: Colors.divider,
     paddingHorizontal: Spacing.xl,
     paddingTop: Spacing.xl,
     paddingBottom: Spacing.xl,
+  },
+  sheetBody: {
+    width: '100%',
     gap: Spacing.md + 2,
   },
   headerRow: {

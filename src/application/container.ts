@@ -6,10 +6,12 @@ import { RefundRepository } from '@/data/repositories/refundRepository';
 import { BudgetRepository } from '@/data/repositories/budgetRepository';
 import { SettingsRepository } from '@/data/repositories/settingsRepository';
 import { PendingTransactionRepository } from '@/data/repositories/pendingTransactionRepository';
+import { CustomCategoryRepository } from '@/data/repositories/customCategoryRepository';
 import { AccountService } from './accountService';
 import { TransactionService } from './transactionService';
 import { RefundService } from './refundService';
 import { CategoryService } from './categoryService';
+import { CustomCategoryService } from './customCategoryService';
 import { BudgetService } from './budgetService';
 import { DashboardService } from './dashboardService';
 import { SettingsService } from './settingsService';
@@ -20,6 +22,7 @@ export interface AppContainer {
   transactionService: TransactionService;
   refundService: RefundService;
   categoryService: CategoryService;
+  customCategoryService: CustomCategoryService;
   budgetService: BudgetService;
   dashboardService: DashboardService;
   settingsService: SettingsService;
@@ -48,11 +51,13 @@ export async function getAppContainer(): Promise<AppContainer> {
       const budgetRepo = new BudgetRepository(db);
       const settingsRepo = new SettingsRepository(db);
       const pendingRepo = new PendingTransactionRepository(db, txRepo);
+      const customCategoryRepo = new CustomCategoryRepository(db);
 
       const accountService = new AccountService(accountRepo, txRepo, refundRepo);
       const transactionService = new TransactionService(txRepo, accountRepo, refundRepo);
       const refundService = new RefundService(refundRepo, txRepo, accountRepo);
       const categoryService = new CategoryService(categoryRepo, txRepo);
+      const customCategoryService = new CustomCategoryService(customCategoryRepo);
       const budgetService = new BudgetService(budgetRepo, categoryRepo, txRepo, refundRepo);
       const dashboardService = new DashboardService(
         accountRepo,
@@ -73,6 +78,7 @@ export async function getAppContainer(): Promise<AppContainer> {
         transactionService,
         refundService,
         categoryService,
+        customCategoryService,
         budgetService,
         dashboardService,
         settingsService,

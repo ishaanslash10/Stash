@@ -27,27 +27,27 @@ export default function RootLayout() {
             headerShown: false,
             contentStyle: { backgroundColor: '#0b0b0f' },
             animation: 'fade',
-            animationDuration: 180,
+            animationDuration: 200,
           }}
         >
-          <Stack.Screen name="index" options={{ headerShown: false, animation: 'fade' }} />
-          <Stack.Screen name="budgets" options={{ animation: 'fade' }} />
-          <Stack.Screen name="activity" options={{ animation: 'fade' }} />
-          <Stack.Screen name="settings" options={{ animation: 'fade' }} />
-          <Stack.Screen name="income" options={{ animation: 'fade_from_bottom' }} />
-          <Stack.Screen name="expense" options={{ animation: 'fade_from_bottom' }} />
-          <Stack.Screen name="transfer" options={{ animation: 'fade_from_bottom' }} />
-          <Stack.Screen name="transaction/add" options={{ animation: 'fade_from_bottom' }} />
-          <Stack.Screen name="budgets/add" options={{ animation: 'fade_from_bottom' }} />
-          <Stack.Screen name="transaction/edit" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="budgets/edit" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="refund/add" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="accounts/index" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="accounts/add" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="accounts/edit" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="language" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="currency" options={{ animation: 'slide_from_right' }} />
-          <Stack.Screen name="categories/index" options={{ animation: 'slide_from_right' }} />
+          <Stack.Screen name="index" options={{ headerShown: false, animation: 'fade', animationDuration: 190 }} />
+          <Stack.Screen name="budgets" options={{ animation: 'fade', animationDuration: 190 }} />
+          <Stack.Screen name="activity" options={{ animation: 'fade', animationDuration: 190 }} />
+          <Stack.Screen name="settings" options={{ animation: 'fade', animationDuration: 190 }} />
+          <Stack.Screen name="income" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />
+          <Stack.Screen name="expense" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />
+          <Stack.Screen name="transfer" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />
+          <Stack.Screen name="transaction/add" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />
+          <Stack.Screen name="budgets/add" options={{ animation: 'fade_from_bottom', animationDuration: 220 }} />
+          <Stack.Screen name="transaction/edit" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="budgets/edit" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="refund/add" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="accounts/index" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="accounts/add" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="accounts/edit" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="language" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="currency" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
+          <Stack.Screen name="categories/index" options={{ animation: 'slide_from_right', animationDuration: 220 }} />
         </Stack>
       </SafeAreaProvider>
     </FinancialProvider>

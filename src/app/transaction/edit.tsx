@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
   ScrollView,
   Alert,
 } from 'react-native';
@@ -12,16 +11,43 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
 import { useFinancial } from '@/context/FinancialContext';
+import { ScreenEntranceContainer } from '@/components/AnimatedContainers';
+import { OthersDetailsCard } from '@/components/OthersDetailsCard';
+import { ScalePressable } from '@/components/ScalePressable';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
+import {
+  buildSelectableCategoryOptions,
+  resolveCategorySelectionForSave,
+  SelectableCategoryOption,
+} from '@/domain/categoryOptions';
 import { isValidCalendarDate } from '@/domain/dates';
+import { triggerEaseInOutLayout } from '@/utils/animations';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function EditTransactionScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const txId = params.id;
 
-  const { transactions, accounts, categories, updateTransaction, currencySymbol, toBasePaise, toInputAmount, t } = useFinancial();
+  const {
+    transactions,
+    accounts,
+    categories,
+    customCategories,
+    updateTransaction,
+    deleteCustomCategory,
+    currencySymbol,
+    toBasePaise,
+    toInputAmount,
+    t,
+  } = useFinancial();
   const tx = transactions.find((item) => item.id === txId);
+
+  const txMode: 'expense' | 'income' = tx?.type === 'INCOME' ? 'income' : 'expense';
+  const categoryOptions = buildSelectableCategoryOptions({
+    categories,
+    customCategories,
+    mode: txMode,
+  });
 
   const [amountInput, setAmountInput] = useState(() =>
     tx ? toInputAmount(tx.amountPaise) : ''
@@ -30,7 +56,30 @@ export default function EditTransactionScreen() {
   const [date, setDate] = useState(() => tx?.date || '');
   const [accountId, setAccountId] = useState(() => tx?.accountId || '');
   const [toAccountId, setToAccountId] = useState(() => tx?.toAccountId || '');
-  const [categoryId, setCategoryId] = useState(() => tx?.categoryId || '');
+  const [selectedCategoryKey, setSelectedCategoryKey] = useState(() => {
+    if (!tx) return '';
+    if (tx.customCategoryId && categoryOptions.some((o) => o.key === tx.customCategoryId)) {
+      return tx.customCategoryId;
+    }
+    if (tx.customCategoryName) {
+      const matched = categoryOptions.find(
+        (o) => o.isCustom && o.label.toLowerCase() === tx.customCategoryName!.toLowerCase()
+      );
+      if (matched) return matched.key;
+      return tx.categoryId || 'cat-other';
+    }
+    return tx.categoryId || '';
+  });
+  const [customCategoryName, setCustomCategoryName] = useState(() => {
+    if (!tx?.customCategoryName) return '';
+    const existsInChips = categoryOptions.some(
+      (o) =>
+        o.key === tx.customCategoryId ||
+        (o.isCustom && o.label.toLowerCase() === tx.customCategoryName!.toLowerCase())
+    );
+    return existsInChips ? '' : tx.customCategoryName;
+  });
+  const [specificLabel, setSpecificLabel] = useState(() => tx?.specificLabel || '');
   const [note, setNote] = useState(() => tx?.note || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -38,23 +87,54 @@ export default function EditTransactionScreen() {
     return (
       <View style={[styles.screenWrapper, { justifyContent: 'center', alignItems: 'center' }]}>
         <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>{t('txEdit.notFound')}</Text>
-        <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
+        <ScalePressable onPress={() => router.back()} style={{ marginTop: 16 }}>
           <Text style={{ color: Colors.accent, fontWeight: '700' }}>{t('common.goBack')}</Text>
-        </TouchableOpacity>
+        </ScalePressable>
       </View>
     );
   }
 
   const activeAccounts = getSelectableAccounts(accounts);
-  const relevantCategories = categories.filter(
-    (c) => tx.type === 'EXPENSE' ? c.type !== 'INCOME' : c.type !== 'EXPENSE'
-  );
+  const selectedOption =
+    categoryOptions.find((opt) => opt.key === selectedCategoryKey) ??
+    categoryOptions.find((opt) => opt.categoryId === selectedCategoryKey);
   const txTypeLabel =
     tx.type === 'INCOME'
       ? t('common.income')
       : tx.type === 'TRANSFER'
       ? t('common.transfer')
       : t('common.expense');
+
+  const handleSelectCategory = (key: string) => {
+    triggerEaseInOutLayout();
+    setSelectedCategoryKey(key);
+  };
+
+  const handleDeleteCustomCategory = (opt: SelectableCategoryOption) => {
+    if (!opt.customCategoryId) return;
+    Alert.alert(
+      t('tx.deleteCustomCategoryTitle', { name: opt.label }),
+      t('tx.deleteCustomCategoryMsg', { name: opt.label }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
+          style: 'destructive',
+          onPress: () => {
+            void deleteCustomCategory(opt.customCategoryId!)
+              .then(() => {
+                if (selectedCategoryKey === opt.key) {
+                  setSelectedCategoryKey('cat-other');
+                }
+              })
+              .catch((err: any) =>
+                Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'))
+              );
+          },
+        },
+      ]
+    );
+  };
 
   const handleUpdate = async () => {
     const paise = toBasePaise(amountInput);
@@ -79,6 +159,17 @@ export default function EditTransactionScreen() {
       return;
     }
 
+    const resolvedCategory =
+      tx.type !== 'TRANSFER'
+        ? resolveCategorySelectionForSave({
+            selectedOptionKey: selectedCategoryKey,
+            options: categoryOptions,
+            customCategoryInput: customCategoryName,
+            specificLabelInput: specificLabel,
+            mode: txMode,
+          })
+        : undefined;
+
     try {
       setIsSubmitting(true);
       await updateTransaction(tx.id, {
@@ -87,7 +178,11 @@ export default function EditTransactionScreen() {
         date,
         accountId,
         toAccountId: tx.type === 'TRANSFER' ? toAccountId : undefined,
-        categoryId: tx.type !== 'TRANSFER' ? categoryId || undefined : undefined,
+        categoryId: resolvedCategory ? resolvedCategory.categoryId || undefined : undefined,
+        customCategoryId: resolvedCategory?.customCategoryId,
+        customCategoryName:
+          resolvedCategory?.customCategoryNameToPersist ?? resolvedCategory?.customCategoryName,
+        specificLabel: resolvedCategory?.specificLabel,
         note: note.trim() || undefined,
       });
       router.back();
@@ -101,12 +196,12 @@ export default function EditTransactionScreen() {
   return (
     <View style={styles.screenWrapper}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <View style={styles.centerContainer}>
+        <ScreenEntranceContainer style={styles.centerContainer}>
           {/* Header */}
           <View style={styles.header}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <ScalePressable activeScale={0.92} onPress={() => router.back()} style={styles.backButton}>
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
-            </TouchableOpacity>
+            </ScalePressable>
             <View>
               <Text style={styles.headerTitle}>{t('txEdit.title')}</Text>
               <Text style={styles.headerSubtitle}>
@@ -167,11 +262,11 @@ export default function EditTransactionScreen() {
                 {activeAccounts.map((acc) => {
                   const isSelected = accountId === acc.id;
                   return (
-                    <TouchableOpacity
+                    <ScalePressable
                       key={acc.id}
+                      activeScale={0.96}
                       style={[styles.pill, isSelected && styles.pillSelected]}
                       onPress={() => setAccountId(acc.id)}
-                      activeOpacity={0.8}
                     >
                       <View style={[styles.pillIconBox, isSelected && styles.pillIconBoxSelected]}>
                         <Ionicons
@@ -185,7 +280,7 @@ export default function EditTransactionScreen() {
                       >
                         {acc.name}
                       </Text>
-                    </TouchableOpacity>
+                    </ScalePressable>
                   );
                 })}
               </View>
@@ -201,11 +296,11 @@ export default function EditTransactionScreen() {
                     .map((acc) => {
                       const isSelected = toAccountId === acc.id;
                       return (
-                        <TouchableOpacity
+                        <ScalePressable
                           key={acc.id}
+                          activeScale={0.96}
                           style={[styles.pill, isSelected && styles.pillSelected]}
                           onPress={() => setToAccountId(acc.id)}
-                          activeOpacity={0.8}
                         >
                           <View style={[styles.pillIconBox, isSelected && styles.pillIconBoxSelected]}>
                             <Ionicons
@@ -222,7 +317,7 @@ export default function EditTransactionScreen() {
                           >
                             {acc.name}
                           </Text>
-                        </TouchableOpacity>
+                        </ScalePressable>
                       );
                     })}
                 </View>
@@ -234,18 +329,21 @@ export default function EditTransactionScreen() {
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>{t('txEdit.categoryLabel')}</Text>
                 <View style={styles.pillList}>
-                  {relevantCategories.map((cat) => {
-                    const isSelected = categoryId === cat.id;
+                  {categoryOptions.map((opt) => {
+                    const isSelected = selectedCategoryKey === opt.key;
                     return (
-                      <TouchableOpacity
-                        key={cat.id}
+                      <ScalePressable
+                        key={opt.key}
+                        activeScale={0.96}
                         style={[styles.pill, isSelected && styles.pillSelected]}
-                        onPress={() => setCategoryId(cat.id)}
-                        activeOpacity={0.8}
+                        onPress={() => handleSelectCategory(opt.key)}
+                        onLongPress={
+                          opt.isCustom ? () => handleDeleteCustomCategory(opt) : undefined
+                        }
                       >
                         <View style={[styles.pillIconBox, isSelected && styles.pillIconBoxSelected]}>
                           <Ionicons
-                            name={(cat.iconName as any) || 'pricetag-outline'}
+                            name={opt.isCustom ? 'pricetag-outline' : ((opt.iconName as any) || 'pricetag-outline')}
                             size={16}
                             color={isSelected ? Colors.background : Colors.accent}
                           />
@@ -256,12 +354,39 @@ export default function EditTransactionScreen() {
                             isSelected && styles.pillTextSelected,
                           ]}
                         >
-                          {cat.name}
+                          {opt.label}
                         </Text>
-                      </TouchableOpacity>
+                        {opt.isCustom ? (
+                          <ScalePressable
+                            activeScale={0.9}
+                            hitSlop={6}
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              handleDeleteCustomCategory(opt);
+                            }}
+                            style={styles.removePillBtn}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete ${opt.label}`}
+                          >
+                            <Ionicons
+                              name="close"
+                              size={14}
+                              color={isSelected ? Colors.background : Colors.textSecondary}
+                            />
+                          </ScalePressable>
+                        ) : null}
+                      </ScalePressable>
                     );
                   })}
                 </View>
+                <OthersDetailsCard
+                  showCustomCategoryInput={Boolean(selectedOption?.isOther)}
+                  showSpecificLabelInput={Boolean(selectedOption?.isOther || selectedOption?.isCustom)}
+                  customCategoryName={customCategoryName}
+                  onChangeCustomCategoryName={setCustomCategoryName}
+                  specificLabel={specificLabel}
+                  onChangeSpecificLabel={setSpecificLabel}
+                />
               </View>
             )}
 
@@ -277,18 +402,17 @@ export default function EditTransactionScreen() {
             </View>
 
             {/* Submit */}
-            <TouchableOpacity
+            <ScalePressable
               style={[styles.saveButton, isSubmitting && styles.buttonDisabled]}
               onPress={handleUpdate}
               disabled={isSubmitting}
-              activeOpacity={0.85}
             >
               <Text style={styles.saveButtonText}>
                 {isSubmitting ? t('common.saving') : t('txEdit.saveChanges')}
               </Text>
-            </TouchableOpacity>
+            </ScalePressable>
           </ScrollView>
-        </View>
+        </ScreenEntranceContainer>
       </SafeAreaView>
     </View>
   );
@@ -422,6 +546,11 @@ const styles = StyleSheet.create({
   pillTextSelected: {
     color: Colors.background,
     fontWeight: '700',
+  },
+  removePillBtn: {
+    marginLeft: 2,
+    padding: 2,
+    borderRadius: 9999,
   },
   saveButton: {
     backgroundColor: Colors.accent,

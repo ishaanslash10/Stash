@@ -3,12 +3,15 @@ import { AppState } from 'react-native';
 import {
   Account,
   Category,
+  CustomCategory,
+  CustomCategoryType,
   HomeDashboardSummary,
   NotificationCapturePayload,
   PendingTransaction,
   Refund,
   Transaction,
 } from '@/domain/models';
+import { BudgetCustomMeta } from '@/application/budgetService';
 import {
   NotificationIngestResult,
   SharedTextIngestResult,
@@ -59,6 +62,7 @@ interface FinancialContextType {
   dashboard: HomeDashboardSummary | null;
   accounts: Account[];
   categories: Category[];
+  customCategories: CustomCategory[];
   transactions: Transaction[];
   refunds: Refund[];
   currency: CurrencyCode;
@@ -83,6 +87,9 @@ interface FinancialContextType {
     date: string;
     accountId: string;
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     note?: string;
   }) => Promise<void>;
 
@@ -92,6 +99,9 @@ interface FinancialContextType {
     date: string;
     accountId: string;
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     note?: string;
     allocationAmountPaise: number;
     toAccountId: string;
@@ -103,6 +113,9 @@ interface FinancialContextType {
     date: string;
     accountId: string;
     categoryId: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     note?: string;
   }) => Promise<void>;
 
@@ -124,6 +137,9 @@ interface FinancialContextType {
       accountId: string;
       toAccountId?: string;
       categoryId?: string;
+      customCategoryId?: string;
+      customCategoryName?: string;
+      specificLabel?: string;
       note?: string;
     }
   ) => Promise<void>;
@@ -177,15 +193,25 @@ interface FinancialContextType {
 
   deleteCategory: (id: string, reassignToCategoryId?: string) => Promise<void>;
 
+  deleteCustomCategory: (id: string) => Promise<void>;
+
   setBudget: (
     categoryId: string,
     monthlyLimitPaise: number,
-    rolloverEnabled: boolean
+    rolloverEnabled: boolean,
+    customMeta?: BudgetCustomMeta
   ) => Promise<void>;
 
-  toggleBudgetRollover: (categoryId: string, enabled: boolean) => Promise<void>;
+  toggleBudgetRollover: (
+    categoryId: string,
+    enabled: boolean,
+    customMeta?: Pick<BudgetCustomMeta, 'customCategoryId' | 'customCategoryName'>
+  ) => Promise<void>;
 
-  removeBudget: (categoryId: string) => Promise<void>;
+  removeBudget: (
+    categoryId: string,
+    customMeta?: Pick<BudgetCustomMeta, 'customCategoryId' | 'customCategoryName'>
+  ) => Promise<void>;
 
   resetToDemo: () => Promise<void>;
 
@@ -203,6 +229,9 @@ interface FinancialContextType {
     pendingId: string;
     accountId: string;
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     description?: string;
     amountPaise?: number;
     date?: string;
@@ -281,6 +310,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         dashData,
         accs,
         cats,
+        customCats,
         txs,
         refs,
         savedCurrency,
@@ -294,6 +324,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         appContainer.dashboardService.getHomeDashboard(currentMonth),
         appContainer.accountService.getAccountsWithBalances(true),
         appContainer.categoryService.getCategories(),
+        appContainer.customCategoryService.getCustomCategories(),
         appContainer.transactionService.getTransactions(),
         appContainer.refundService.getAllRefunds(),
         appContainer.settingsService.getCurrency(),
@@ -329,6 +360,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         dashboard: dashData,
         accounts: accs,
         categories: cats,
+        customCategories: customCats,
         transactions: txs,
         refunds: refs,
       };
@@ -347,6 +379,34 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await mutateAndRefresh(() => mutation(container), refresh);
   }, [container, refresh]);
 
+  const resolveCustomCategoryMeta = async (
+    appContainer: AppContainer,
+    params: {
+      categoryId?: string;
+      customCategoryId?: string;
+      customCategoryName?: string;
+    },
+    type: CustomCategoryType = 'both'
+  ): Promise<{ categoryId?: string; customCategoryId?: string; customCategoryName?: string }> => {
+    const trimmedName = params.customCategoryName?.trim();
+    if (!trimmedName || params.customCategoryId) {
+      return {
+        categoryId: params.categoryId,
+        customCategoryId: params.customCategoryId,
+        customCategoryName: trimmedName || undefined,
+      };
+    }
+    const persisted = await appContainer.customCategoryService.findOrCreate({
+      name: trimmedName,
+      type,
+    });
+    return {
+      categoryId: params.categoryId || 'cat-other',
+      customCategoryId: persisted.id,
+      customCategoryName: persisted.name,
+    };
+  };
+
   // Convenience mutations
   const createIncome = async (params: {
     amountPaise: number;
@@ -354,9 +414,20 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     date: string;
     accountId: string;
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     note?: string;
   }) => {
-    await runMutation((appContainer) => appContainer.transactionService.createIncome(params));
+    await runMutation(async (appContainer) => {
+      const resolved = await resolveCustomCategoryMeta(appContainer, params);
+      await appContainer.transactionService.createIncome({
+        ...params,
+        categoryId: resolved.categoryId,
+        customCategoryId: resolved.customCategoryId,
+        customCategoryName: resolved.customCategoryName,
+      });
+    });
   };
 
   const createIncomeWithAllocation = async (params: {
@@ -365,11 +436,22 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     date: string;
     accountId: string;
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     note?: string;
     allocationAmountPaise: number;
     toAccountId: string;
   }) => {
-    await runMutation((appContainer) => appContainer.transactionService.createIncomeWithAllocation(params));
+    await runMutation(async (appContainer) => {
+      const resolved = await resolveCustomCategoryMeta(appContainer, params);
+      await appContainer.transactionService.createIncomeWithAllocation({
+        ...params,
+        categoryId: resolved.categoryId,
+        customCategoryId: resolved.customCategoryId,
+        customCategoryName: resolved.customCategoryName,
+      });
+    });
   };
 
   const createExpense = async (params: {
@@ -378,9 +460,20 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     date: string;
     accountId: string;
     categoryId: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     note?: string;
   }) => {
-    await runMutation((appContainer) => appContainer.transactionService.createExpense(params));
+    await runMutation(async (appContainer) => {
+      const resolved = await resolveCustomCategoryMeta(appContainer, params);
+      await appContainer.transactionService.createExpense({
+        ...params,
+        categoryId: resolved.categoryId || params.categoryId,
+        customCategoryId: resolved.customCategoryId,
+        customCategoryName: resolved.customCategoryName,
+      });
+    });
   };
 
   const createTransfer = async (params: {
@@ -403,10 +496,21 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       accountId: string;
       toAccountId?: string;
       categoryId?: string;
+      customCategoryId?: string;
+      customCategoryName?: string;
+      specificLabel?: string;
       note?: string;
     }
   ) => {
-    await runMutation((appContainer) => appContainer.transactionService.updateTransaction(id, params));
+    await runMutation(async (appContainer) => {
+      const resolved = await resolveCustomCategoryMeta(appContainer, params);
+      await appContainer.transactionService.updateTransaction(id, {
+        ...params,
+        categoryId: resolved.categoryId,
+        customCategoryId: resolved.customCategoryId,
+        customCategoryName: resolved.customCategoryName,
+      });
+    });
   };
 
   const deleteTransaction = async (id: string) => {
@@ -476,20 +580,56 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await runMutation((appContainer) => appContainer.categoryService.deleteCategory(id, reassignToCategoryId));
   };
 
+  const deleteCustomCategory = async (id: string) => {
+    await runMutation((appContainer) => appContainer.customCategoryService.deleteCustomCategory(id));
+  };
+
   const setBudget = async (
     categoryId: string,
     monthlyLimitPaise: number,
-    rolloverEnabled: boolean
+    rolloverEnabled: boolean,
+    customMeta?: BudgetCustomMeta
   ) => {
-    await runMutation((appContainer) => appContainer.budgetService.setBudget(categoryId, monthlyLimitPaise, rolloverEnabled));
+    await runMutation(async (appContainer) => {
+      let resolvedMeta = customMeta;
+      const trimmedName = customMeta?.customCategoryName?.trim();
+      if (trimmedName && !customMeta?.customCategoryId) {
+        const persisted = await appContainer.customCategoryService.findOrCreate({
+          name: trimmedName,
+          type: 'both',
+        });
+        resolvedMeta = {
+          ...customMeta,
+          customCategoryId: persisted.id,
+          customCategoryName: persisted.name,
+        };
+      }
+      await appContainer.budgetService.setBudget(
+        categoryId,
+        monthlyLimitPaise,
+        rolloverEnabled,
+        resolvedMeta
+      );
+    });
   };
 
-  const toggleBudgetRollover = async (categoryId: string, enabled: boolean) => {
-    await runMutation((appContainer) => appContainer.budgetService.toggleRollover(categoryId, enabled));
+  const toggleBudgetRollover = async (
+    categoryId: string,
+    enabled: boolean,
+    customMeta?: Pick<BudgetCustomMeta, 'customCategoryId' | 'customCategoryName'>
+  ) => {
+    await runMutation((appContainer) =>
+      appContainer.budgetService.toggleRollover(categoryId, enabled, customMeta)
+    );
   };
 
-  const removeBudget = async (categoryId: string) => {
-    await runMutation((appContainer) => appContainer.budgetService.removeBudget(categoryId));
+  const removeBudget = async (
+    categoryId: string,
+    customMeta?: Pick<BudgetCustomMeta, 'customCategoryId' | 'customCategoryName'>
+  ) => {
+    await runMutation((appContainer) =>
+      appContainer.budgetService.removeBudget(categoryId, customMeta)
+    );
   };
 
   const resetToDemo = async () => {
@@ -582,14 +722,23 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     pendingId: string;
     accountId: string;
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     description?: string;
     amountPaise?: number;
     date?: string;
     note?: string;
   }) => {
-    await runMutation((appContainer) =>
-      appContainer.pendingTransactionService.approvePendingTransaction(params)
-    );
+    await runMutation(async (appContainer) => {
+      const resolved = await resolveCustomCategoryMeta(appContainer, params);
+      await appContainer.pendingTransactionService.approvePendingTransaction({
+        ...params,
+        categoryId: resolved.categoryId,
+        customCategoryId: resolved.customCategoryId,
+        customCategoryName: resolved.customCategoryName,
+      });
+    });
   };
 
   const dismissPendingTransaction = async (pendingId: string) => {
@@ -747,6 +896,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         dashboard: loadState.dashboard,
         accounts: loadState.accounts,
         categories: loadState.categories,
+        customCategories: loadState.customCategories ?? [],
         transactions: loadState.transactions,
         refunds: loadState.refunds,
         currency,
@@ -775,6 +925,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         createCategory,
         updateCategory,
         deleteCategory,
+        deleteCustomCategory,
         setBudget,
         toggleBudgetRollover,
         removeBudget,

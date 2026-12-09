@@ -1,10 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { BudgetCategoryItem } from '@/data/mockHomeData';
 import { FontFamily } from '@/constants/fonts';
+import { ScalePressable } from '@/components/ScalePressable';
 
 interface MonthlyBudgetCardProps {
   categories: BudgetCategoryItem[];
@@ -56,13 +57,13 @@ export const MonthlyBudgetCard: React.FC<MonthlyBudgetCardProps> = ({
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Monthly Budget</Text>
-        <TouchableOpacity
-          activeOpacity={0.7}
+        <ScalePressable
+          activeScale={0.95}
           onPress={handleViewAll}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
           <Text style={styles.viewAllText}>View all↗</Text>
-        </TouchableOpacity>
+        </ScalePressable>
       </View>
 
       <View style={styles.card}>

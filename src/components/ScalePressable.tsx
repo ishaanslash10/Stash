@@ -3,6 +3,7 @@ import {
   AccessibilityRole,
   AccessibilityState,
   Animated,
+  GestureResponderEvent,
   Insets,
   Pressable,
   StyleProp,
@@ -12,8 +13,10 @@ import {
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface ScalePressableProps {
-  children: React.ReactNode;
-  onPress?: () => void;
+  children?: React.ReactNode;
+  onPress?: (event: GestureResponderEvent) => void;
+  onLongPress?: (event: GestureResponderEvent) => void;
+  delayLongPress?: number;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   hitSlop?: number | Insets;
@@ -27,6 +30,8 @@ interface ScalePressableProps {
 export const ScalePressable: React.FC<ScalePressableProps> = ({
   children,
   onPress,
+  onLongPress,
+  delayLongPress,
   disabled = false,
   style,
   hitSlop,
@@ -52,6 +57,8 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
       disabled={disabled}
       hitSlop={hitSlop}
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={delayLongPress}
       onPressIn={() => {
         if (!disabled) animateTo(activeScale);
       }}

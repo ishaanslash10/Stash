@@ -1,28 +1,52 @@
 import { FontFamily } from '@/constants/fonts';
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { Category } from '@/domain/models';
+import { SelectableCategoryOption } from '@/domain/categoryOptions';
 import { FigmaIcon, FigmaIconName } from '@/components/FigmaIcon';
+import { ScalePressable } from '@/components/ScalePressable';
+import { TablerIcon } from '@/components/TablerIcon';
 
 interface CategoryChipGroupProps {
   label?: string;
-  categories: Category[];
+  categories?: Category[];
+  options?: SelectableCategoryOption[];
   selectedCategoryId: string;
   onSelectCategory: (id: string) => void;
+  onDeleteCustomCategory?: (option: SelectableCategoryOption) => void;
   containerStyle?: StyleProp<ViewStyle>;
 }
 
 export const CategoryChipGroup: React.FC<CategoryChipGroupProps> = ({
   label = 'Category',
-  categories,
+  categories = [],
+  options,
   selectedCategoryId,
   onSelectCategory,
+  onDeleteCustomCategory,
   containerStyle,
 }) => {
-  const renderCategoryIcon = (cat: Category, isSelected: boolean) => {
+  const resolvedOptions: SelectableCategoryOption[] =
+    options ??
+    categories.map((cat) => ({
+      key: cat.id,
+      label: cat.name,
+      iconName: cat.iconName,
+      categoryId: cat.id,
+      isOther: cat.id === 'cat-other' || /^others?$/i.test(cat.name.trim()),
+      isCustom: false,
+    }));
+
+  const categoryTypeById = new Map(categories.map((c) => [c.id, c.type]));
+
+  const renderCategoryIcon = (opt: SelectableCategoryOption, isSelected: boolean) => {
     const iconColor = isSelected ? '#19191f' : Colors.accent;
-    const lower = cat.name.toLowerCase();
+    if (opt.isCustom) {
+      return <TablerIcon name="tag" size={18} color={iconColor} stroke={2} />;
+    }
+    const lower = opt.label.toLowerCase();
+    const catType = categoryTypeById.get(opt.categoryId);
     let icon: FigmaIconName | undefined;
     if (lower.includes('salary')) icon = 'categorySalary';
     else if (lower.includes('pocket')) icon = 'categoryPocket';
@@ -30,29 +54,38 @@ export const CategoryChipGroup: React.FC<CategoryChipGroupProps> = ({
     else if (lower.includes('lunch') || lower === 'food') icon = 'categoryFood';
     else if (lower.includes('travel')) icon = 'categoryTravel';
     else if (lower.includes('entertainment')) icon = 'budgetEntertainment';
-    else if (lower.includes('friend')) icon = cat.type === 'INCOME' ? 'categoryFriend' : 'categoryExpenseFriend';
-    else if (lower === 'other' || lower.startsWith('other')) icon = cat.type === 'INCOME' ? 'categoryOther' : 'categoryExpenseOther';
-    return icon ? <FigmaIcon name={icon} size={24} color={iconColor} /> : null;
+    else if (lower.includes('friend')) icon = catType === 'INCOME' ? 'categoryFriend' : 'categoryExpenseFriend';
+    else if (lower === 'other' || lower.startsWith('other')) icon = catType === 'INCOME' ? 'categoryOther' : 'categoryExpenseOther';
+    return icon ? (
+      <FigmaIcon name={icon} size={24} color={iconColor} />
+    ) : (
+      <TablerIcon name="receipt" size={18} color={iconColor} stroke={2} />
+    );
   };
 
   return (
     <View style={[styles.container, containerStyle]}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       <View style={styles.chipRow}>
-        {categories.map((cat) => {
-          const isSelected = cat.id === selectedCategoryId;
+        {resolvedOptions.map((opt) => {
+          const isSelected = opt.key === selectedCategoryId;
           return (
-            <TouchableOpacity
-              key={cat.id}
+            <ScalePressable
+              key={opt.key}
+              activeScale={0.96}
               style={[
                 styles.chip,
                 isSelected ? styles.chipSelected : styles.chipUnselected,
               ]}
-              activeOpacity={0.7}
-              onPress={() => onSelectCategory(cat.id)}
+              onPress={() => onSelectCategory(opt.key)}
+              onLongPress={
+                opt.isCustom && onDeleteCustomCategory
+                  ? () => onDeleteCustomCategory(opt)
+                  : undefined
+              }
             >
               <View style={styles.chipIcon}>
-                {renderCategoryIcon(cat, isSelected)}
+                {renderCategoryIcon(opt, isSelected)}
               </View>
               <Text
                 style={[
@@ -60,9 +93,32 @@ export const CategoryChipGroup: React.FC<CategoryChipGroupProps> = ({
                   isSelected ? styles.textSelected : styles.textUnselected,
                 ]}
               >
-                {cat.name}
+                {opt.label}
               </Text>
-            </TouchableOpacity>
+              {opt.isCustom && onDeleteCustomCategory ? (
+                <ScalePressable
+                  activeScale={0.9}
+                  hitSlop={6}
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    onDeleteCustomCategory(opt);
+                  }}
+                  style={[
+                    styles.removeChipBtn,
+                    isSelected ? styles.removeChipBtnSelected : styles.removeChipBtnUnselected,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${opt.label}`}
+                >
+                  <TablerIcon
+                    name="x"
+                    size={12}
+                    color={isSelected ? '#19191f' : Colors.textSecondary}
+                    stroke={2.5}
+                  />
+                </ScalePressable>
+              ) : null}
+            </ScalePressable>
           );
         })}
       </View>
@@ -81,7 +137,7 @@ const styles = StyleSheet.create({
     fontWeight: 'normal',
     color: Colors.textSecondary,
     lineHeight: 18,
-    marginBottom: 2,
+    marginBottom: 8,
   },
   chipRow: {
     flexDirection: 'row',
@@ -119,5 +175,19 @@ const styles = StyleSheet.create({
   },
   textUnselected: {
     color: Colors.accent,
+  },
+  removeChipBtn: {
+    marginLeft: 8,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removeChipBtnSelected: {
+    backgroundColor: 'rgba(25, 25, 31, 0.14)',
+  },
+  removeChipBtnUnselected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
 });

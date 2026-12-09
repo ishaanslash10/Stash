@@ -45,7 +45,7 @@ export class DashboardService {
       ...tx,
       accountName: accountMap.get(tx.accountId) || 'Account',
       toAccountName: tx.toAccountId ? accountMap.get(tx.toAccountId) : undefined,
-      categoryName: tx.categoryId ? categoryMap.get(tx.categoryId) : undefined,
+      categoryName: tx.customCategoryName || (tx.categoryId ? categoryMap.get(tx.categoryId) : undefined),
       refundedAmountPaise: refundSumMap.get(tx.id) || 0,
     }));
 

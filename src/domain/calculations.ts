@@ -164,9 +164,23 @@ export function calculateCategoryBudgetProgress(
   allTransactions: Transaction[],
   allRefunds: Refund[]
 ): BudgetProgress {
-  const categoryExpenses = allTransactions.filter(
-    (tx) => tx.type === 'EXPENSE' && tx.categoryId === budget.categoryId
-  );
+  const categoryExpenses = allTransactions.filter((tx) => {
+    if (tx.type !== 'EXPENSE') return false;
+    if (budget.customCategoryId || budget.customCategoryName) {
+      if (budget.customCategoryId && tx.customCategoryId === budget.customCategoryId) {
+        return true;
+      }
+      if (
+        budget.customCategoryName &&
+        tx.customCategoryName &&
+        tx.customCategoryName.trim().toLowerCase() === budget.customCategoryName.trim().toLowerCase()
+      ) {
+        return true;
+      }
+      return false;
+    }
+    return tx.categoryId === budget.categoryId && !tx.customCategoryId && !tx.customCategoryName;
+  });
 
   let carryForwardPaise = 0;
 
@@ -225,7 +239,10 @@ export function calculateCategoryBudgetProgress(
   }
 
   return {
+    budgetId: budget.id,
     categoryId: budget.categoryId,
+    customCategoryId: budget.customCategoryId,
+    customCategoryName: budget.customCategoryName,
     categoryName,
     categoryIcon,
     month: targetMonth,

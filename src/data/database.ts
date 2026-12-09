@@ -155,6 +155,69 @@ export async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
     });
   }
 
+  // Migration 3: Custom categories & optional transaction/budget custom labels
+  if (!appliedVersions.has(3)) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS custom_categories (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'both' CHECK (type IN ('expense', 'income', 'both')),
+          created_at TEXT NOT NULL
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_categories_name_nocase
+          ON custom_categories (LOWER(TRIM(name)));
+
+        ALTER TABLE transactions ADD COLUMN custom_category_id TEXT;
+        ALTER TABLE transactions ADD COLUMN custom_category_name TEXT;
+        ALTER TABLE transactions ADD COLUMN specific_label TEXT;
+
+        CREATE TABLE IF NOT EXISTS budgets_v3 (
+          id TEXT PRIMARY KEY,
+          category_id TEXT NOT NULL,
+          custom_category_id TEXT,
+          custom_category_name TEXT,
+          budget_key TEXT NOT NULL UNIQUE,
+          monthly_limit_paise INTEGER NOT NULL,
+          rollover_enabled INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (category_id) REFERENCES categories (id)
+        );
+
+        INSERT INTO budgets_v3 (
+          id,
+          category_id,
+          custom_category_id,
+          custom_category_name,
+          budget_key,
+          monthly_limit_paise,
+          rollover_enabled,
+          created_at,
+          updated_at
+        )
+        SELECT
+          id,
+          category_id,
+          NULL,
+          NULL,
+          category_id,
+          monthly_limit_paise,
+          rollover_enabled,
+          created_at,
+          updated_at
+        FROM budgets;
+
+        DROP TABLE budgets;
+        ALTER TABLE budgets_v3 RENAME TO budgets;
+
+        INSERT INTO schema_migrations (version, applied_at)
+        VALUES (3, datetime('now'));
+      `);
+    });
+  }
+
   // Check if starter data should be seeded
   await seedDefaultDataIfEmpty(db);
 }
@@ -227,15 +290,15 @@ export async function seedDefaultDataIfEmpty(
       if (includeSampleData) {
         // 3. Starter demo budgets (Food: ₹5,000, Travel: ₹2,000)
         await db.runAsync(
-          `INSERT INTO budgets (id, category_id, monthly_limit_paise, rollover_enabled, created_at, updated_at)
-           VALUES (?, ?, ?, 1, ?, ?);`,
-          ['b-food', 'cat-food', 500000, now, now]
+          `INSERT INTO budgets (id, category_id, budget_key, monthly_limit_paise, rollover_enabled, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, ?);`,
+          ['b-food', 'cat-food', 'cat-food', 500000, now, now]
         );
 
         await db.runAsync(
-          `INSERT INTO budgets (id, category_id, monthly_limit_paise, rollover_enabled, created_at, updated_at)
-           VALUES (?, ?, ?, 1, ?, ?);`,
-          ['b-travel', 'cat-travel', 200000, now, now]
+          `INSERT INTO budgets (id, category_id, budget_key, monthly_limit_paise, rollover_enabled, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, ?);`,
+          ['b-travel', 'cat-travel', 'cat-travel', 200000, now, now]
         );
 
         // 4. Starter demo transactions
@@ -273,6 +336,7 @@ export async function resetDatabaseToDemo(db: SQLite.SQLiteDatabase): Promise<vo
       DELETE FROM refunds;
       DELETE FROM transactions;
       DELETE FROM budgets;
+      DELETE FROM custom_categories;
       DELETE FROM categories;
       DELETE FROM accounts;
       DELETE FROM settings;
@@ -291,6 +355,7 @@ export async function clearAllUserData(db: SQLite.SQLiteDatabase): Promise<void>
       DELETE FROM refunds;
       DELETE FROM transactions;
       DELETE FROM budgets;
+      DELETE FROM custom_categories;
       DELETE FROM accounts;
       DELETE FROM categories;
     `);

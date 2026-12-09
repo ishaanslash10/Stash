@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Colors, getFloatingNavBottomOffset } from '@/constants/theme';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -7,8 +7,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
 import { TranslationKey } from '@/constants/i18n';
 import { useFinancial } from '@/context/FinancialContext';
+import { ScalePressable } from '@/components/ScalePressable';
+import { NavTabId } from '@/utils/animations';
 
-export type NavTabId = 'Home' | 'Budgets' | 'Activity' | 'Settings';
+export type { NavTabId };
 
 interface FloatingBottomNavProps {
   activeTab?: NavTabId;
@@ -46,7 +48,7 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
   const bottomOffset = getFloatingNavBottomOffset(insets.bottom);
 
   const handleTabPress = (tab: NavItemConfig) => {
-    if (tab.id !== activeTab) router.push(tab.route as any);
+    if (tab.id !== activeTab) router.replace(tab.route as any);
   };
 
   return (
@@ -56,10 +58,10 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
           const isActive = item.id === activeTab;
           const label = t(item.labelKey);
           return (
-            <TouchableOpacity
+            <ScalePressable
               key={item.id}
+              activeScale={0.94}
               style={styles.navButton}
-              activeOpacity={0.7}
               onPress={() => handleTabPress(item)}
               accessibilityRole="tab"
               accessibilityLabel={label}
@@ -84,7 +86,7 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
               >
                 {label}
               </Text>
-            </TouchableOpacity>
+            </ScalePressable>
           );
         })}
       </View>

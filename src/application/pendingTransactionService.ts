@@ -144,6 +144,9 @@ export class PendingTransactionService {
     pendingId: string;
     accountId: string;
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     description?: string;
     amountPaise?: number;
     date?: string;
@@ -175,8 +178,12 @@ export class PendingTransactionService {
       throw new Error('Selected account not found or archived.');
     }
 
+    const customCategoryName = params.customCategoryName?.trim() || undefined;
+    const specificLabel = params.specificLabel?.trim() || undefined;
     const txType: PendingTransactionType = existing.parsedType;
-    let resolvedCategoryId = params.categoryId;
+    let resolvedCategoryId =
+      params.categoryId ||
+      (params.customCategoryId || customCategoryName ? 'cat-other' : undefined);
 
     if (txType === 'EXPENSE') {
       if (!resolvedCategoryId) {
@@ -205,6 +212,9 @@ export class PendingTransactionService {
       note: params.note?.trim() || `Auto-captured from ${existing.sourceApp}`,
       accountId: account.id,
       categoryId: resolvedCategoryId,
+      customCategoryId: params.customCategoryId || undefined,
+      customCategoryName,
+      specificLabel,
       createdAt: now,
       updatedAt: now,
     };

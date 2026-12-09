@@ -1,10 +1,11 @@
 import { FontFamily } from '@/constants/fonts';
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, StyleProp, ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { Account } from '@/domain/models';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
 import { FigmaIcon } from '@/components/FigmaIcon';
+import { ScalePressable } from '@/components/ScalePressable';
 
 interface AccountSelectGridProps {
   label?: string;
@@ -46,14 +47,14 @@ export const AccountSelectGrid: React.FC<AccountSelectGridProps> = ({
         {displayAccounts.map((acc) => {
           const isSelected = acc.id === selectedAccountId;
           return (
-            <TouchableOpacity
+            <ScalePressable
               key={acc.id}
+              activeScale={0.96}
               style={[
                 styles.accountCard,
                 frameReference && styles.frameAccountCard,
                 isSelected ? styles.cardSelected : styles.cardUnselected,
               ]}
-              activeOpacity={0.7}
               onPress={() => onSelectAccount(acc.id)}
             >
               <View style={[styles.iconWrapper, frameReference && acc.type !== 'BANK' && styles.frameWalletIconWrapper]}>
@@ -68,7 +69,7 @@ export const AccountSelectGrid: React.FC<AccountSelectGridProps> = ({
               >
                 {acc.name}
               </Text>
-            </TouchableOpacity>
+            </ScalePressable>
           );
         })}
       </View>

@@ -4,13 +4,14 @@ import {
   Text,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
   ScrollView,
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
+import { ScreenEntranceContainer } from '@/components/AnimatedContainers';
+import { ScalePressable } from '@/components/ScalePressable';
 import { useFinancial } from '@/context/FinancialContext';
 import { calculateMaxRefundAllowed } from '@/domain/calculations';
 import { getSelectableAccounts } from '@/domain/accountAvailability';
@@ -46,9 +47,9 @@ export default function AddRefundScreen() {
     return (
       <View style={[styles.screenWrapper, { justifyContent: 'center', alignItems: 'center' }]}>
         <Text style={{ color: Colors.textSecondary, fontSize: 16 }}>{t('refund.notFound')}</Text>
-        <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
+        <ScalePressable onPress={() => router.back()} style={{ marginTop: 16 }}>
           <Text style={{ color: Colors.accent, fontWeight: '700' }}>{t('common.goBack')}</Text>
-        </TouchableOpacity>
+        </ScalePressable>
       </View>
     );
   }
@@ -100,12 +101,12 @@ export default function AddRefundScreen() {
   return (
     <View style={styles.screenWrapper}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <View style={styles.centerContainer}>
+        <ScreenEntranceContainer style={styles.centerContainer}>
           {/* Header */}
           <View style={styles.header}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <ScalePressable activeScale={0.92} onPress={() => router.back()} style={styles.backButton}>
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
-            </TouchableOpacity>
+            </ScalePressable>
             <View>
               <Text style={styles.headerTitle}>{t('refund.title')}</Text>
               <Text style={styles.headerSubtitle}>{t('refund.subtitle')}</Text>
@@ -155,11 +156,11 @@ export default function AddRefundScreen() {
                 {activeAccounts.map((acc) => {
                   const isSelected = destinationAccountId === acc.id;
                   return (
-                    <TouchableOpacity
+                    <ScalePressable
                       key={acc.id}
+                      activeScale={0.96}
                       style={[styles.pill, isSelected && styles.pillSelected]}
                       onPress={() => setDestinationAccountId(acc.id)}
-                      activeOpacity={0.8}
                     >
                       <View style={[styles.pillIconBox, isSelected && styles.pillIconBoxSelected]}>
                         <Ionicons
@@ -173,7 +174,7 @@ export default function AddRefundScreen() {
                       >
                         {acc.name}
                       </Text>
-                    </TouchableOpacity>
+                    </ScalePressable>
                   );
                 })}
               </View>
@@ -203,18 +204,17 @@ export default function AddRefundScreen() {
             </View>
 
             {/* Submit */}
-            <TouchableOpacity
+            <ScalePressable
               style={[styles.saveButton, isSubmitting && styles.buttonDisabled]}
               onPress={handleSubmit}
               disabled={isSubmitting}
-              activeOpacity={0.85}
             >
               <Text style={styles.saveButtonText}>
                 {isSubmitting ? t('refund.recording') : t('refund.submit')}
               </Text>
-            </TouchableOpacity>
+            </ScalePressable>
           </ScrollView>
-        </View>
+        </ScreenEntranceContainer>
       </SafeAreaView>
     </View>
   );

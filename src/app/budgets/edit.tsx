@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   ScrollView,
   Switch,
   Alert,
@@ -11,36 +10,125 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, getFloatingNavBottomOffset, MaxContentWidth } from '@/constants/theme';
+import { ScreenEntranceContainer } from '@/components/AnimatedContainers';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { FloatingBottomNav } from '@/components/FloatingBottomNav';
 import { AmountInputCard } from '@/components/AmountInputCard';
 import { CategoryChipGroup } from '@/components/CategoryChipGroup';
+import { OthersDetailsCard } from '@/components/OthersDetailsCard';
+import { ScalePressable } from '@/components/ScalePressable';
 import { useFinancial } from '@/context/FinancialContext';
+import {
+  buildSelectableCategoryOptions,
+  resolveCategorySelectionForSave,
+  SelectableCategoryOption,
+} from '@/domain/categoryOptions';
+import { triggerEaseInOutLayout } from '@/utils/animations';
 
 export default function EditBudgetScreen() {
   const insets = useSafeAreaInsets();
   const navBottom = getFloatingNavBottomOffset(insets.bottom);
   const params = useLocalSearchParams<{
     categoryId?: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
     limit?: string;
     rollover?: string;
   }>();
 
-  const { categories, setBudget, toBasePaise, t } = useFinancial();
+  const { categories, customCategories, dashboard, setBudget, deleteCustomCategory, toBasePaise, t } = useFinancial();
 
-  const expenseCategories = categories.filter((c) => c.type !== 'INCOME');
+  const categoryOptions = buildSelectableCategoryOptions({
+    categories,
+    customCategories,
+    mode: 'budget',
+  });
 
-  const initialCatId = params.categoryId || (expenseCategories[0] ? expenseCategories[0].id : '');
-  const initialLimit = params.limit || '';
-  const initialRollover = params.rollover ? params.rollover === '1' : true;
+  const matchedExistingBudget = (dashboard?.budgets || []).find((b) => {
+    if (params.customCategoryId) {
+      return b.customCategoryId === params.customCategoryId;
+    }
+    if (params.customCategoryName) {
+      return (
+        b.customCategoryName?.toLowerCase() === params.customCategoryName.toLowerCase()
+      );
+    }
+    return params.categoryId ? b.categoryId === params.categoryId && !b.customCategoryName : false;
+  });
 
-  const [categoryId, setCategoryId] = useState(initialCatId);
-  const [limitInput, setLimitInput] = useState(initialLimit);
-  const [rolloverEnabled, setRolloverEnabled] = useState(initialRollover);
+  const initialSelectedKey = (() => {
+    if (params.customCategoryId && categoryOptions.some((o) => o.key === params.customCategoryId)) {
+      return params.customCategoryId;
+    }
+    if (params.customCategoryName) {
+      const matchedOpt = categoryOptions.find(
+        (o) => o.isCustom && o.label.toLowerCase() === params.customCategoryName!.toLowerCase()
+      );
+      if (matchedOpt) return matchedOpt.key;
+      return params.categoryId || 'cat-other';
+    }
+    return params.categoryId || categoryOptions[0]?.key || '';
+  })();
+
+  const [selectedCategoryKey, setSelectedCategoryKey] = useState(initialSelectedKey);
+  const [customCategoryName, setCustomCategoryName] = useState(() => {
+    if (!params.customCategoryName) return '';
+    const existsInChips = categoryOptions.some(
+      (o) =>
+        o.key === params.customCategoryId ||
+        (o.isCustom && o.label.toLowerCase() === params.customCategoryName!.toLowerCase())
+    );
+    return existsInChips ? '' : params.customCategoryName;
+  });
+  const [limitInput, setLimitInput] = useState(params.limit || '');
+  const [rolloverEnabled, setRolloverEnabled] = useState(
+    params.rollover ? params.rollover === '1' : true
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const selectedOption =
+    categoryOptions.find((opt) => opt.key === selectedCategoryKey) ??
+    categoryOptions.find((opt) => opt.categoryId === selectedCategoryKey);
+
+  const handleSelectCategory = (key: string) => {
+    triggerEaseInOutLayout();
+    setSelectedCategoryKey(key);
+  };
+
+  const handleDeleteCustomCategory = (opt: SelectableCategoryOption) => {
+    if (!opt.customCategoryId) return;
+    Alert.alert(
+      t('tx.deleteCustomCategoryTitle', { name: opt.label }),
+      t('tx.deleteCustomCategoryMsg', { name: opt.label }),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.delete'),
+          style: 'destructive',
+          onPress: () => {
+            void deleteCustomCategory(opt.customCategoryId!)
+              .then(() => {
+                if (selectedCategoryKey === opt.key) {
+                  setSelectedCategoryKey('cat-other');
+                }
+              })
+              .catch((err: any) =>
+                Alert.alert(t('common.error'), err?.message || t('common.tryAgainLater'))
+              );
+          },
+        },
+      ]
+    );
+  };
+
   const handleSaveBudget = async () => {
-    if (!categoryId) {
+    const resolved = resolveCategorySelectionForSave({
+      selectedOptionKey: selectedCategoryKey,
+      options: categoryOptions,
+      customCategoryInput: customCategoryName,
+      mode: 'budget',
+    });
+    if (!resolved.categoryId) {
       Alert.alert(t('budgetEdit.categoryRequiredTitle'), t('budgetEdit.categoryRequiredMsg'));
       return;
     }
@@ -52,8 +140,13 @@ export default function EditBudgetScreen() {
 
     try {
       setIsSubmitting(true);
-      await setBudget(categoryId, paise, rolloverEnabled);
-      router.push('/budgets');
+      await setBudget(resolved.categoryId, paise, rolloverEnabled, {
+        customCategoryId: resolved.customCategoryId,
+        customCategoryName:
+          resolved.customCategoryNameToPersist ?? resolved.customCategoryName,
+        budgetId: matchedExistingBudget?.budgetId,
+      });
+      router.replace('/budgets');
     } catch (err: any) {
       Alert.alert(t('budgets.saveFailed'), err.message);
     } finally {
@@ -64,7 +157,7 @@ export default function EditBudgetScreen() {
   return (
     <View style={styles.screenWrapper}>
       <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-        <View style={styles.centerContainer}>
+        <ScreenEntranceContainer style={styles.centerContainer}>
           <ScrollView
             style={styles.scrollView}
             contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(112, navBottom + 72) }]}
@@ -73,16 +166,29 @@ export default function EditBudgetScreen() {
             {/* Header */}
             <ScreenHeader
               title={params.categoryId ? t('budgetEdit.editTitle') : t('tx.addBudget')}
-              onBack={() => router.push('/budgets')}
+              onBack={() => router.replace('/budgets')}
             />
 
             {/* Select Category */}
-            <CategoryChipGroup
-              label={t('budgetEdit.selectCategory')}
-              categories={expenseCategories}
-              selectedCategoryId={categoryId}
-              onSelectCategory={setCategoryId}
-            />
+            <View style={{ marginBottom: 24 }}>
+              <CategoryChipGroup
+                label={t('budgetEdit.selectCategory')}
+                categories={categories}
+                options={categoryOptions}
+                selectedCategoryId={selectedCategoryKey}
+                onSelectCategory={handleSelectCategory}
+                onDeleteCustomCategory={handleDeleteCustomCategory}
+                containerStyle={{ marginBottom: 0 }}
+              />
+              <OthersDetailsCard
+                showCustomCategoryInput={Boolean(selectedOption?.isOther)}
+                showSpecificLabelInput={false}
+                customCategoryName={customCategoryName}
+                onChangeCustomCategoryName={setCustomCategoryName}
+                specificLabel=""
+                onChangeSpecificLabel={() => undefined}
+              />
+            </View>
 
             {/* Add Budget Amount */}
             <AmountInputCard
@@ -92,7 +198,11 @@ export default function EditBudgetScreen() {
             />
 
             {/* Monthly Rollover Card */}
-            <View style={styles.rolloverCard}>
+            <ScalePressable
+              activeScale={0.985}
+              onPress={() => setRolloverEnabled((prev) => !prev)}
+              style={styles.rolloverCard}
+            >
               <View style={styles.rolloverTopRow}>
                 <Text style={styles.rolloverTitle}>{t('tx.monthlyRollover')}</Text>
                 <Switch
@@ -105,21 +215,20 @@ export default function EditBudgetScreen() {
               <Text style={styles.rolloverDescription}>
                 {t('tx.monthlyRolloverDesc')}
               </Text>
-            </View>
+            </ScalePressable>
 
             {/* CTA Button */}
-            <TouchableOpacity
+            <ScalePressable
               style={[styles.ctaButton, isSubmitting && styles.ctaDisabled]}
-              activeOpacity={0.8}
               onPress={handleSaveBudget}
               disabled={isSubmitting}
             >
               <Text style={styles.ctaText}>
                 {isSubmitting ? t('common.saving') : t('budgetEdit.saveButton')}
               </Text>
-            </TouchableOpacity>
+            </ScalePressable>
           </ScrollView>
-        </View>
+        </ScreenEntranceContainer>
 
         {/* Floating Bottom Navigation */}
         <FloatingBottomNav activeTab="Budgets" />

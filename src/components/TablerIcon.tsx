@@ -6,7 +6,7 @@ export type TablerIconName =
   | 'adjustments' | 'arrow-down-left' | 'arrow-left' | 'arrow-left-right' | 'arrow-up-right' | 'bell' | 'bolt' | 'building-bank'
   | 'calendar-event' | 'car' | 'chart-pie' | 'chevron-left' | 'chevron-right'
   | 'coin' | 'device-gamepad-2' | 'filter' | 'home' | 'language' | 'moneybag' | 'pizza'
-  | 'pig-money' | 'plus' | 'receipt' | 'search' | 'shield-check' | 'tools-kitchen-2' | 'train' | 'user' | 'wallet';
+  | 'pig-money' | 'plus' | 'receipt' | 'search' | 'shield-check' | 'tag' | 'tools-kitchen-2' | 'train' | 'user' | 'wallet' | 'x';
 
 const paths: Record<TablerIconName, string[]> = {
   adjustments: [
@@ -82,10 +82,15 @@ const paths: Record<TablerIconName, string[]> = {
     'M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06',
     'M15 19l2 2l4 -4',
   ],
+  tag: [
+    'M7.5 7.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+    'M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a2 2 0 0 0 -2 2',
+  ],
   'tools-kitchen-2': ['M19 3v12h-5c-.023 -3.681 .184 -7.406 5 -12m0 12v6h-1v-3m-10 -14v17m-3 -17v3a3 3 0 1 0 6 0v-3'],
   train: ['M21 13c0 -3.87 -3.37 -7 -10 -7h-8', 'M3 15h16a2 2 0 0 0 2 -2', 'M3 6v5h17.5', 'M3 11v4', 'M8 11v-5', 'M13 11v-4.5', 'M3 19h18'],
   user: ['M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0', 'M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2'],
   wallet: ['M17 8v-3a1 1 0 0 0 -1 -1h-10a2 2 0 0 0 0 4h12a1 1 0 0 1 1 1v3m0 4v3a1 1 0 0 1 -1 1h-12a2 2 0 0 1 -2 -2v-12', 'M20 12v4h-4a2 2 0 0 1 0 -4h4'],
+  x: ['M18 6l-12 12', 'M6 6l12 12'],
 };
 
 /** Returns whether a value is a supported `TablerIconName`. */

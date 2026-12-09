@@ -12,6 +12,9 @@ interface TransactionRow {
   account_id: string;
   to_account_id: string | null;
   category_id: string | null;
+  custom_category_id?: string | null;
+  custom_category_name?: string | null;
+  specific_label?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -27,15 +30,35 @@ function mapRowToTransaction(row: TransactionRow): Transaction {
     accountId: row.account_id,
     toAccountId: row.to_account_id || undefined,
     categoryId: row.category_id || undefined,
+    customCategoryId: row.custom_category_id || undefined,
+    customCategoryName: row.custom_category_name || undefined,
+    specificLabel: row.specific_label || undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
 export class TransactionRepository {
+  private metaColumnsPromise: Promise<boolean> | null = null;
+
   constructor(private db: SQLiteDatabase) {}
 
+  private hasMetaColumns(): Promise<boolean> {
+    if (!this.metaColumnsPromise) {
+      if (typeof this.db.getAllAsync !== 'function') {
+        this.metaColumnsPromise = Promise.resolve(false);
+      } else {
+        this.metaColumnsPromise = this.db
+          .getAllAsync<{ name: string }>('PRAGMA table_info(transactions);')
+          .then((cols) => cols.some((c) => c.name === 'custom_category_name'))
+          .catch(() => false);
+      }
+    }
+    return this.metaColumnsPromise;
+  }
+
   async getAll(filter?: TransactionFilter): Promise<Transaction[]> {
+    const hasMeta = await this.hasMetaColumns();
     let sql = 'SELECT * FROM transactions WHERE 1=1';
     const params: (string | number)[] = [];
 
@@ -60,9 +83,14 @@ export class TransactionRepository {
       params.push(filter.endDate);
     }
     if (filter?.searchQuery && filter.searchQuery.trim().length > 0) {
-      sql += ' AND (description LIKE ? OR note LIKE ?)';
       const queryPattern = `%${filter.searchQuery.trim()}%`;
-      params.push(queryPattern, queryPattern);
+      if (hasMeta) {
+        sql += ' AND (description LIKE ? OR note LIKE ? OR custom_category_name LIKE ? OR specific_label LIKE ?)';
+        params.push(queryPattern, queryPattern, queryPattern, queryPattern);
+      } else {
+        sql += ' AND (description LIKE ? OR note LIKE ?)';
+        params.push(queryPattern, queryPattern);
+      }
     }
 
     sql += ' ORDER BY date DESC, created_at DESC;';
@@ -85,9 +113,47 @@ export class TransactionRepository {
   }
 
   async create(tx: Transaction): Promise<void> {
+    const hasMeta = await this.hasMetaColumns();
+    const insertCols = hasMeta
+      ? 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, custom_category_id, custom_category_name, specific_label, created_at, updated_at'
+      : 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at';
+    const selectVals = hasMeta
+      ? '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?'
+      : '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?';
+    const baseParams = hasMeta
+      ? [
+          tx.id,
+          tx.type,
+          tx.amountPaise,
+          tx.date,
+          tx.description,
+          tx.note || null,
+          tx.accountId,
+          tx.toAccountId || null,
+          tx.categoryId || null,
+          tx.customCategoryId || null,
+          tx.customCategoryName || null,
+          tx.specificLabel || null,
+          tx.createdAt,
+          tx.updatedAt,
+        ]
+      : [
+          tx.id,
+          tx.type,
+          tx.amountPaise,
+          tx.date,
+          tx.description,
+          tx.note || null,
+          tx.accountId,
+          tx.toAccountId || null,
+          tx.categoryId || null,
+          tx.createdAt,
+          tx.updatedAt,
+        ];
+
     const result = await this.db.runAsync(
-      `INSERT INTO transactions (id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      `INSERT INTO transactions (${insertCols})
+       SELECT ${selectVals}
        WHERE (
          ? = 'TRANSFER'
           OR (? = 'INCOME' AND (? IS NULL OR EXISTS (
@@ -108,17 +174,7 @@ export class TransactionRepository {
            )
          );`,
       [
-        tx.id,
-        tx.type,
-        tx.amountPaise,
-        tx.date,
-        tx.description,
-        tx.note || null,
-        tx.accountId,
-        tx.toAccountId || null,
-        tx.categoryId || null,
-        tx.createdAt,
-        tx.updatedAt,
+        ...baseParams,
         tx.type,
         tx.type,
         tx.categoryId || null,
@@ -141,25 +197,50 @@ export class TransactionRepository {
 
   async createAtomically(transactions: Transaction[]): Promise<void> {
     if (transactions.length === 0) return;
-    const rowPlaceholders = transactions.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-    const values = transactions.flatMap((tx) => [
-      tx.id,
-      tx.type,
-      tx.amountPaise,
-      tx.date,
-      tx.description,
-      tx.note || null,
-      tx.accountId,
-      tx.toAccountId || null,
-      tx.categoryId || null,
-      tx.createdAt,
-      tx.updatedAt,
-    ]);
+    const hasMeta = await this.hasMetaColumns();
+    const cols = hasMeta
+      ? 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, custom_category_id, custom_category_name, specific_label, created_at, updated_at'
+      : 'id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at';
+    const rowPlaceholders = transactions
+      .map(() => (hasMeta ? '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' : '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'))
+      .join(', ');
+    const values = transactions.flatMap((tx) =>
+      hasMeta
+        ? [
+            tx.id,
+            tx.type,
+            tx.amountPaise,
+            tx.date,
+            tx.description,
+            tx.note || null,
+            tx.accountId,
+            tx.toAccountId || null,
+            tx.categoryId || null,
+            tx.customCategoryId || null,
+            tx.customCategoryName || null,
+            tx.specificLabel || null,
+            tx.createdAt,
+            tx.updatedAt,
+          ]
+        : [
+            tx.id,
+            tx.type,
+            tx.amountPaise,
+            tx.date,
+            tx.description,
+            tx.note || null,
+            tx.accountId,
+            tx.toAccountId || null,
+            tx.categoryId || null,
+            tx.createdAt,
+            tx.updatedAt,
+          ]
+    );
     const result = await this.db.runAsync(
-      `WITH incoming (id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at)
+      `WITH incoming (${cols})
        AS (VALUES ${rowPlaceholders})
-       INSERT INTO transactions (id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at)
-       SELECT id, type, amount_paise, date, description, note, account_id, to_account_id, category_id, created_at, updated_at
+       INSERT INTO transactions (${cols})
+       SELECT ${cols}
        FROM incoming
        WHERE NOT EXISTS (
          SELECT 1 FROM incoming AS candidate
@@ -196,9 +277,40 @@ export class TransactionRepository {
   }
 
   async update(tx: Transaction): Promise<void> {
+    const hasMeta = await this.hasMetaColumns();
+    const setClause = hasMeta
+      ? 'SET type = ?, amount_paise = ?, date = ?, description = ?, note = ?, account_id = ?, to_account_id = ?, category_id = ?, custom_category_id = ?, custom_category_name = ?, specific_label = ?, updated_at = ?'
+      : 'SET type = ?, amount_paise = ?, date = ?, description = ?, note = ?, account_id = ?, to_account_id = ?, category_id = ?, updated_at = ?';
+    const setParams = hasMeta
+      ? [
+          tx.type,
+          tx.amountPaise,
+          tx.date,
+          tx.description,
+          tx.note || null,
+          tx.accountId,
+          tx.toAccountId || null,
+          tx.categoryId || null,
+          tx.customCategoryId || null,
+          tx.customCategoryName || null,
+          tx.specificLabel || null,
+          tx.updatedAt,
+        ]
+      : [
+          tx.type,
+          tx.amountPaise,
+          tx.date,
+          tx.description,
+          tx.note || null,
+          tx.accountId,
+          tx.toAccountId || null,
+          tx.categoryId || null,
+          tx.updatedAt,
+        ];
+
     const result = await this.db.runAsync(
       `UPDATE transactions
-       SET type = ?, amount_paise = ?, date = ?, description = ?, note = ?, account_id = ?, to_account_id = ?, category_id = ?, updated_at = ?
+       ${setClause}
        WHERE id = ?
          AND (
            ? = 'TRANSFER'
@@ -229,15 +341,7 @@ export class TransactionRepository {
             )
           );`,
       [
-        tx.type,
-        tx.amountPaise,
-        tx.date,
-        tx.description,
-        tx.note || null,
-        tx.accountId,
-        tx.toAccountId || null,
-        tx.categoryId || null,
-        tx.updatedAt,
+        ...setParams,
         tx.id,
         tx.type,
         tx.type,

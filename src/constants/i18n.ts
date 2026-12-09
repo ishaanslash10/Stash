@@ -61,6 +61,7 @@ export const ENGLISH_STRINGS = {
   'home.loadError': 'Financial data could not be loaded.',
   'home.retryA11y': 'Retry loading financial data',
   'home.budgetProgress': '{spent} of {allocated}',
+  'home.recentTransactions': 'Recent Transactions',
 
   // Activity
   'activity.title': 'Activity',
@@ -91,6 +92,7 @@ export const ENGLISH_STRINGS = {
   'activity.detailToAccount': 'To Account: {account}',
   'activity.detailAccount': 'Account: {account}',
   'activity.detailNote': 'Note: {note}',
+  'activity.detailSpecificLabel': 'Name / Store: {label}',
 
   // Budgets
   'budgets.title': 'Budgets',
@@ -143,6 +145,15 @@ export const ENGLISH_STRINGS = {
   'tx.reviewAndConfirm': 'Review & confirm',
   'tx.confirmTransferTitle': 'Confirm transfer',
   'tx.confirmTransferMsg': 'This will record the income and a {amount} transfer to {account}.',
+  'tx.customDetailsBadge': 'Other Details (Optional)',
+  'tx.customCategoryLabel': 'CUSTOM CATEGORY NAME (OPTIONAL)',
+  'tx.customCategoryPlaceholder': 'e.g. Hostel Mess, College Fest',
+  'tx.customCategoryHint': 'Leave blank to save as Other. Saved names appear as quick chips next time.',
+  'tx.specificLabel': 'SPECIFIC NAME / STORE / PERSON (OPTIONAL)',
+  'tx.specificLabelPlaceholder': 'e.g. Bhanu, Sharma Store',
+  'tx.deleteCustomCategoryTitle': 'Delete "{name}"?',
+  'tx.deleteCustomCategoryMsg': 'Remove this saved category chip? Existing transactions and budgets using "{name}" will stay intact.',
+  'tx.customBadge': 'Custom',
 
   // Edit Transaction
   'txEdit.notFound': 'Transaction not found.',
@@ -383,6 +394,7 @@ const HINDI_STRINGS: Record<TranslationKey, string> = {
   'home.loadError': 'वित्तीय डेटा लोड नहीं हो सका।',
   'home.retryA11y': 'वित्तीय डेटा फिर से लोड करें',
   'home.budgetProgress': '{allocated} में से {spent}',
+  'home.recentTransactions': 'हाल के लेनदेन',
 
   'activity.title': 'गतिविधि',
   'activity.subtitle': 'आपका पैसा, हर पल',
@@ -412,6 +424,7 @@ const HINDI_STRINGS: Record<TranslationKey, string> = {
   'activity.detailToAccount': 'गंतव्य खाता: {account}',
   'activity.detailAccount': 'खाता: {account}',
   'activity.detailNote': 'नोट: {note}',
+  'activity.detailSpecificLabel': 'नाम / स्टोर: {label}',
 
   'budgets.title': 'बजट',
   'budgets.subtitle': 'मासिक सीमा',
@@ -461,6 +474,15 @@ const HINDI_STRINGS: Record<TranslationKey, string> = {
   'tx.reviewAndConfirm': 'समीक्षा और पुष्टि करें',
   'tx.confirmTransferTitle': 'ट्रांसफर की पुष्टि करें',
   'tx.confirmTransferMsg': 'यह आय और {account} में {amount} का ट्रांसफर दर्ज करेगा।',
+  'tx.customDetailsBadge': 'अन्य विवरण (वैकल्पिक)',
+  'tx.customCategoryLabel': 'कस्टम श्रेणी का नाम (वैकल्पिक)',
+  'tx.customCategoryPlaceholder': 'जैसे हॉस्टल मेस, कॉलेज फेस्ट',
+  'tx.customCategoryHint': 'सामान्य Other के रूप में सहेजने के लिए खाली छोड़ें। सहेजे गए नाम अगली बार चिप के रूप में दिखेंगे।',
+  'tx.specificLabel': 'विशिष्ट नाम / स्टोर / व्यक्ति (वैकल्पिक)',
+  'tx.specificLabelPlaceholder': 'जैसे भानु, शर्मा स्टोर',
+  'tx.deleteCustomCategoryTitle': '"{name}" हटाएँ?',
+  'tx.deleteCustomCategoryMsg': 'यह सहेजा गया श्रेणी चिप हटाएँ? "{name}" वाले पुराने लेनदेन और बजट सुरक्षित रहेंगे।',
+  'tx.customBadge': 'कस्टम',
 
   'txEdit.notFound': 'लेनदेन नहीं मिला।',
   'txEdit.invalidAmountTitle': 'अमान्य राशि',
@@ -687,6 +709,7 @@ const SPANISH_STRINGS: Record<TranslationKey, string> = {
   'home.loadError': 'No se pudieron cargar los datos financieros.',
   'home.retryA11y': 'Reintentar carga de datos financieros',
   'home.budgetProgress': '{spent} de {allocated}',
+  'home.recentTransactions': 'Transacciones recientes',
 
   'activity.title': 'Actividad',
   'activity.subtitle': 'TU DINERO EN MOVIMIENTO',
@@ -716,6 +739,7 @@ const SPANISH_STRINGS: Record<TranslationKey, string> = {
   'activity.detailToAccount': 'Cuenta destino: {account}',
   'activity.detailAccount': 'Cuenta: {account}',
   'activity.detailNote': 'Nota: {note}',
+  'activity.detailSpecificLabel': 'Nombre / Tienda: {label}',
 
   'budgets.title': 'Presupuestos',
   'budgets.subtitle': 'Asignación mensual',
@@ -765,6 +789,15 @@ const SPANISH_STRINGS: Record<TranslationKey, string> = {
   'tx.reviewAndConfirm': 'Revisar y confirmar',
   'tx.confirmTransferTitle': 'Confirmar traspaso',
   'tx.confirmTransferMsg': 'Se registrará el ingreso y un traspaso de {amount} a {account}.',
+  'tx.customDetailsBadge': 'Detalles adicionales (Opcional)',
+  'tx.customCategoryLabel': 'CATEGORÍA PERSONALIZADA (OPCIONAL)',
+  'tx.customCategoryPlaceholder': 'ej. Comedor, Festival',
+  'tx.customCategoryHint': 'Déjalo vacío para guardar como Otro. Los nombres guardados aparecerán como chips.',
+  'tx.specificLabel': 'NOMBRE ESPECÍFICO / TIENDA / PERSONA (OPCIONAL)',
+  'tx.specificLabelPlaceholder': 'ej. Carlos, Tienda Central',
+  'tx.deleteCustomCategoryTitle': '¿Eliminar "{name}"?',
+  'tx.deleteCustomCategoryMsg': '¿Quitar este chip guardado? Las transacciones y presupuestos existentes con "{name}" seguirán intactos.',
+  'tx.customBadge': 'Personalizada',
 
   'txEdit.notFound': 'Transacción no encontrada.',
   'txEdit.invalidAmountTitle': 'Importe inválido',
@@ -991,6 +1024,7 @@ const GERMAN_STRINGS: Record<TranslationKey, string> = {
   'home.loadError': 'Finanzdaten konnten nicht geladen werden.',
   'home.retryA11y': 'Finanzdaten erneut laden',
   'home.budgetProgress': '{spent} von {allocated}',
+  'home.recentTransactions': 'Letzte Buchungen',
 
   'activity.title': 'Umsätze',
   'activity.subtitle': 'DEIN GELD IN BEWEGUNG',
@@ -1020,6 +1054,7 @@ const GERMAN_STRINGS: Record<TranslationKey, string> = {
   'activity.detailToAccount': 'Zielkonto: {account}',
   'activity.detailAccount': 'Konto: {account}',
   'activity.detailNote': 'Notiz: {note}',
+  'activity.detailSpecificLabel': 'Name / Geschäft: {label}',
 
   'budgets.title': 'Budgets',
   'budgets.subtitle': 'Monatsrahmen',
@@ -1069,6 +1104,15 @@ const GERMAN_STRINGS: Record<TranslationKey, string> = {
   'tx.reviewAndConfirm': 'Prüfen & bestätigen',
   'tx.confirmTransferTitle': 'Umbuchung bestätigen',
   'tx.confirmTransferMsg': 'Dies bucht die Einnahme und {amount} auf {account}.',
+  'tx.customDetailsBadge': 'Weitere Angaben (Optional)',
+  'tx.customCategoryLabel': 'EIGENE KATEGORIE (OPTIONAL)',
+  'tx.customCategoryPlaceholder': 'z. B. Mensa, Unifest',
+  'tx.customCategoryHint': 'Leer lassen für Sonstiges. Gespeicherte Namen erscheinen künftig als Schnell-Chips.',
+  'tx.specificLabel': 'KONKRETER NAME / LADEN / PERSON (OPTIONAL)',
+  'tx.specificLabelPlaceholder': 'z. B. Lukas, Tante-Emma-Laden',
+  'tx.deleteCustomCategoryTitle': '„{name}“ löschen?',
+  'tx.deleteCustomCategoryMsg': 'Diesen gespeicherten Kategorie-Chip entfernen? Bestehende Buchungen und Budgets mit „{name}“ bleiben erhalten.',
+  'tx.customBadge': 'Eigene',
 
   'txEdit.notFound': 'Transaktion nicht gefunden.',
   'txEdit.invalidAmountTitle': 'Ungültiger Betrag',
@@ -1295,6 +1339,7 @@ const RUSSIAN_STRINGS: Record<TranslationKey, string> = {
   'home.loadError': 'Не удалось загрузить финансовые данные.',
   'home.retryA11y': 'Повторить загрузку данных',
   'home.budgetProgress': '{spent} из {allocated}',
+  'home.recentTransactions': 'Последние операции',
 
   'activity.title': 'Операции',
   'activity.subtitle': 'ВАШИ ДЕНЬГИ В ДВИЖЕНИИ',
@@ -1324,6 +1369,7 @@ const RUSSIAN_STRINGS: Record<TranslationKey, string> = {
   'activity.detailToAccount': 'На счёт: {account}',
   'activity.detailAccount': 'Счёт: {account}',
   'activity.detailNote': 'Заметка: {note}',
+  'activity.detailSpecificLabel': 'Имя / Магазин: {label}',
 
   'budgets.title': 'Бюджеты',
   'budgets.subtitle': 'Месячный лимит',
@@ -1373,6 +1419,15 @@ const RUSSIAN_STRINGS: Record<TranslationKey, string> = {
   'tx.reviewAndConfirm': 'Проверить и подтвердить',
   'tx.confirmTransferTitle': 'Подтвердить перевод',
   'tx.confirmTransferMsg': 'Будет записан доход и перевод {amount} на {account}.',
+  'tx.customDetailsBadge': 'Дополнительно (необязательно)',
+  'tx.customCategoryLabel': 'СВОЯ КАТЕГОРИЯ (НЕОБЯЗАТЕЛЬНО)',
+  'tx.customCategoryPlaceholder': 'напр. Столовая, Фестиваль',
+  'tx.customCategoryHint': 'Оставьте пустым для «Другое». Сохранённые названия появятся как чипы выбора.',
+  'tx.specificLabel': 'ИМЯ / МАГАЗИН / ПОЛУЧАТЕЛЬ (НЕОБЯЗАТЕЛЬНО)',
+  'tx.specificLabelPlaceholder': 'напр. Иван, Магазин у дома',
+  'tx.deleteCustomCategoryTitle': 'Удалить «{name}»?',
+  'tx.deleteCustomCategoryMsg': 'Удалить этот чип категории? Существующие операции и бюджеты с «{name}» сохранятся.',
+  'tx.customBadge': 'Своя',
 
   'txEdit.notFound': 'Операция не найдена.',
   'txEdit.invalidAmountTitle': 'Неверная сумма',
@@ -1599,6 +1654,7 @@ const FRENCH_STRINGS: Record<TranslationKey, string> = {
   'home.loadError': 'Impossible de charger les données financières.',
   'home.retryA11y': 'Réessayer de charger les données',
   'home.budgetProgress': '{spent} sur {allocated}',
+  'home.recentTransactions': 'Transactions récentes',
 
   'activity.title': 'Activité',
   'activity.subtitle': 'VOTRE ARGENT EN MOUVEMENT',
@@ -1628,6 +1684,7 @@ const FRENCH_STRINGS: Record<TranslationKey, string> = {
   'activity.detailToAccount': 'Compte cible : {account}',
   'activity.detailAccount': 'Compte : {account}',
   'activity.detailNote': 'Note : {note}',
+  'activity.detailSpecificLabel': 'Nom / Magasin : {label}',
 
   'budgets.title': 'Budgets',
   'budgets.subtitle': 'Allocation mensuelle',
@@ -1677,6 +1734,15 @@ const FRENCH_STRINGS: Record<TranslationKey, string> = {
   'tx.reviewAndConfirm': 'Vérifier et confirmer',
   'tx.confirmTransferTitle': 'Confirmer le virement',
   'tx.confirmTransferMsg': 'Enregistrera le revenu et un virement de {amount} vers {account}.',
+  'tx.customDetailsBadge': 'Détails supplémentaires (Optionnel)',
+  'tx.customCategoryLabel': 'CATÉGORIE PERSONNALISÉE (OPTIONNEL)',
+  'tx.customCategoryPlaceholder': 'ex. Cantine, Gala',
+  'tx.customCategoryHint': 'Laissez vide pour Autre. Les noms enregistrés apparaîtront en pastilles rapides.',
+  'tx.specificLabel': 'NOM SPÉCIFIQUE / MAGASIN / PERSONNE (OPTIONNEL)',
+  'tx.specificLabelPlaceholder': 'ex. Paul, Épicerie Centrale',
+  'tx.deleteCustomCategoryTitle': 'Supprimer « {name} » ?',
+  'tx.deleteCustomCategoryMsg': 'Retirer cette catégorie enregistrée ? Les transactions et budgets existants utilisant « {name} » resteront intacts.',
+  'tx.customBadge': 'Perso',
 
   'txEdit.notFound': 'Transaction introuvable.',
   'txEdit.invalidAmountTitle': 'Montant invalide',

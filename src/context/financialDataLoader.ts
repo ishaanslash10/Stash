@@ -1,9 +1,10 @@
-import { Account, Category, HomeDashboardSummary, Refund, Transaction } from '@/domain/models';
+import { Account, Category, CustomCategory, HomeDashboardSummary, Refund, Transaction } from '@/domain/models';
 
 export interface FinancialDataSnapshot {
   dashboard: HomeDashboardSummary | null;
   accounts: Account[];
   categories: Category[];
+  customCategories?: CustomCategory[];
   transactions: Transaction[];
   refunds: Refund[];
 }
@@ -27,6 +28,7 @@ const emptySnapshot: FinancialDataSnapshot = {
   dashboard: null,
   accounts: [],
   categories: [],
+  customCategories: [],
   transactions: [],
   refunds: [],
 };

@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TextInput,
-  TouchableOpacity,
   ScrollView,
   Alert,
 } from 'react-native';
@@ -12,6 +11,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Colors, MaxContentWidth } from '@/constants/theme';
 import { TranslationKey } from '@/constants/i18n';
+import { ScreenEntranceContainer } from '@/components/AnimatedContainers';
+import { ScalePressable } from '@/components/ScalePressable';
 import { useFinancial } from '@/context/FinancialContext';
 import { AccountType } from '@/domain/models';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,12 +60,12 @@ export default function AddAccountScreen() {
   return (
     <View style={styles.screenWrapper}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <View style={styles.centerContainer}>
+        <ScreenEntranceContainer style={styles.centerContainer}>
           {/* Header */}
           <View style={styles.header}>
-            <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <ScalePressable activeScale={0.92} onPress={() => router.back()} style={styles.backButton}>
               <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
-            </TouchableOpacity>
+            </ScalePressable>
             <View>
               <Text style={styles.headerTitle}>{t('accounts.newTitle')}</Text>
               <Text style={styles.headerSubtitle}>{t('accounts.newSubtitle')}</Text>
@@ -96,11 +97,11 @@ export default function AddAccountScreen() {
                 {ACCOUNT_TYPES.map((item) => {
                   const isSelected = type === item.type;
                   return (
-                    <TouchableOpacity
+                    <ScalePressable
                       key={item.type}
+                      activeScale={0.96}
                       style={[styles.typeTile, isSelected && styles.typeTileSelected]}
                       onPress={() => setType(item.type)}
-                      activeOpacity={0.8}
                     >
                       <View style={[styles.typeIconBox, isSelected && styles.typeIconBoxSelected]}>
                         <Ionicons
@@ -112,7 +113,7 @@ export default function AddAccountScreen() {
                       <Text style={[styles.typeTileText, isSelected && styles.typeTileTextSelected]}>
                         {t(item.labelKey)}
                       </Text>
-                    </TouchableOpacity>
+                    </ScalePressable>
                   );
                 })}
               </View>
@@ -148,18 +149,17 @@ export default function AddAccountScreen() {
             </View>
 
             {/* Save Button */}
-            <TouchableOpacity
+            <ScalePressable
               style={[styles.saveButton, isSubmitting && styles.buttonDisabled]}
               onPress={handleSave}
               disabled={isSubmitting}
-              activeOpacity={0.85}
             >
               <Text style={styles.saveButtonText}>
                 {isSubmitting ? t('accounts.creating') : t('accounts.createButton')}
               </Text>
-            </TouchableOpacity>
+            </ScalePressable>
           </ScrollView>
-        </View>
+        </ScreenEntranceContainer>
       </SafeAreaView>
     </View>
   );

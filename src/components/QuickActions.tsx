@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { Image } from 'expo-image';
 import { QuickActionItem } from '@/data/mockHomeData';
 import { FontFamily } from '@/constants/fonts';
+import { ScalePressable } from '@/components/ScalePressable';
 
 interface QuickActionsProps {
   actions: QuickActionItem[];
@@ -36,10 +37,10 @@ export const QuickActions: React.FC<QuickActionsProps> = ({ actions, onActionPre
       <Text style={styles.sectionTitle}>Quick Actions</Text>
       <View style={styles.container}>
         {actions.map((action) => (
-          <TouchableOpacity
+          <ScalePressable
             key={action.id}
+            activeScale={0.96}
             style={styles.actionCard}
-            activeOpacity={0.7}
             onPress={() => onActionPress?.(action.id)}
             accessibilityRole="button"
             accessibilityLabel={action.label}
@@ -48,7 +49,7 @@ export const QuickActions: React.FC<QuickActionsProps> = ({ actions, onActionPre
               {renderIcon(action)}
             </View>
             <Text style={styles.label}>{action.label}</Text>
-          </TouchableOpacity>
+          </ScalePressable>
         ))}
       </View>
     </View>

@@ -1,10 +1,16 @@
 import { Budget, BudgetProgress } from '@/domain/models';
 import { validateAmount } from '@/domain/money';
 import { calculateCategoryBudgetProgress } from '@/domain/calculations';
-import { BudgetRepository } from '@/data/repositories/budgetRepository';
+import { BudgetRepository, buildBudgetKey } from '@/data/repositories/budgetRepository';
 import { CategoryRepository } from '@/data/repositories/categoryRepository';
 import { TransactionRepository } from '@/data/repositories/transactionRepository';
 import { RefundRepository } from '@/data/repositories/refundRepository';
+
+export interface BudgetCustomMeta {
+  customCategoryId?: string;
+  customCategoryName?: string;
+  budgetId?: string;
+}
 
 export class BudgetService {
   constructor(
@@ -21,20 +27,48 @@ export class BudgetService {
   async setBudget(
     categoryId: string,
     monthlyLimitPaise: number,
-    rolloverEnabled: boolean
+    rolloverEnabled: boolean,
+    customMeta?: BudgetCustomMeta
   ): Promise<Budget> {
     validateAmount(monthlyLimitPaise);
-    const category = await this.categoryRepo.getById(categoryId);
+    const customCategoryName = customMeta?.customCategoryName?.trim() || undefined;
+    const customCategoryId = customMeta?.customCategoryId || undefined;
+    const resolvedCategoryId =
+      categoryId || (customCategoryId || customCategoryName ? 'cat-other' : '');
+
+    const category = await this.categoryRepo.getById(resolvedCategoryId);
     if (!category) {
-      throw new Error(`Category ${categoryId} not found.`);
+      throw new Error(`Category ${resolvedCategoryId} not found.`);
     }
     if (category.type === 'INCOME') throw new Error('Budgets can only be assigned to expense categories.');
 
     const now = new Date().toISOString();
-    const existing = await this.budgetRepo.getByCategoryId(categoryId);
+    const existingByTarget = await this.budgetRepo.getByCategoryId(
+      resolvedCategoryId,
+      customCategoryId,
+      customCategoryName
+    );
+    const existingById = customMeta?.budgetId
+      ? await this.budgetRepo.getById(customMeta.budgetId)
+      : null;
+
+    if (
+      existingById &&
+      buildBudgetKey(
+        existingById.categoryId,
+        existingById.customCategoryId,
+        existingById.customCategoryName
+      ) !== buildBudgetKey(resolvedCategoryId, customCategoryId, customCategoryName)
+    ) {
+      await this.budgetRepo.deleteById(existingById.id);
+    }
+
+    const existing = existingByTarget ?? existingById;
     const budget: Budget = {
       id: existing ? existing.id : `b-${Date.now()}-${Math.random().toString(36).substr(2, 6)}`,
-      categoryId,
+      categoryId: resolvedCategoryId,
+      customCategoryId: customCategoryId ?? existingByTarget?.customCategoryId,
+      customCategoryName: customCategoryName ?? existingByTarget?.customCategoryName,
       monthlyLimitPaise,
       rolloverEnabled,
       createdAt: existing ? existing.createdAt : now,
@@ -45,10 +79,18 @@ export class BudgetService {
     return budget;
   }
 
-  async toggleRollover(categoryId: string, enabled: boolean): Promise<void> {
-    const existing = await this.budgetRepo.getByCategoryId(categoryId);
+  async toggleRollover(
+    categoryId: string,
+    enabled: boolean,
+    customMeta?: Pick<BudgetCustomMeta, 'customCategoryId' | 'customCategoryName'>
+  ): Promise<void> {
+    const existing = await this.budgetRepo.getByCategoryId(
+      categoryId,
+      customMeta?.customCategoryId,
+      customMeta?.customCategoryName
+    );
     if (!existing) {
-      throw new Error(`Budget for category ${categoryId} not found.`);
+      throw new Error(`Budget for category ${customMeta?.customCategoryName || categoryId} not found.`);
     }
     const now = new Date().toISOString();
     await this.budgetRepo.upsert({
@@ -58,8 +100,15 @@ export class BudgetService {
     });
   }
 
-  async removeBudget(categoryId: string): Promise<void> {
-    await this.budgetRepo.delete(categoryId);
+  async removeBudget(
+    categoryId: string,
+    customMeta?: Pick<BudgetCustomMeta, 'customCategoryId' | 'customCategoryName'>
+  ): Promise<void> {
+    await this.budgetRepo.delete(
+      categoryId,
+      customMeta?.customCategoryId,
+      customMeta?.customCategoryName
+    );
   }
 
   async getBudgetProgressForMonth(targetMonth: string): Promise<BudgetProgress[]> {
@@ -72,8 +121,12 @@ export class BudgetService {
 
     return budgets.map((budget) => {
       const cat = categoryMap.get(budget.categoryId);
-      const name = cat ? cat.name : 'Unknown';
-      const icon = cat ? cat.iconName : 'pricetag-outline';
+      const name = budget.customCategoryName || (cat ? cat.name : 'Unknown');
+      const icon = budget.customCategoryName
+        ? 'pricetag-outline'
+        : cat
+          ? cat.iconName
+          : 'pricetag-outline';
 
       return calculateCategoryBudgetProgress(
         budget,

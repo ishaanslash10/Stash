@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
+import { StyleSheet, ViewStyle } from 'react-native';
 import { Colors } from '@/constants/theme';
 import { FigmaIcon } from '@/components/FigmaIcon';
+import { ScalePressable } from '@/components/ScalePressable';
 
 interface FloatingActionButtonProps {
   onPress: () => void;
@@ -10,15 +11,15 @@ interface FloatingActionButtonProps {
 
 export const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({ onPress, style }) => {
   return (
-    <TouchableOpacity
+    <ScalePressable
       style={[styles.fab, style]}
-      activeOpacity={0.8}
+      activeScale={0.93}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Add"
     >
       <FigmaIcon name="plus" size={44} color="#19191f" />
-    </TouchableOpacity>
+    </ScalePressable>
   );
 };
 

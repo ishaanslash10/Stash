@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useFinancial } from '@/context/FinancialContext';
+import { ScalePressable } from '@/components/ScalePressable';
 
 interface ScreenHeaderProps {
   title: string;
@@ -23,16 +24,16 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = ({ title, onBack, botto
 
   return (
     <View style={[styles.container, { marginBottom: bottomSpacing }]}>
-      <TouchableOpacity
+      <ScalePressable
         style={styles.backButton}
-        activeOpacity={0.8}
+        activeScale={0.92}
         onPress={handleBack}
         hitSlop={{ top: 22, bottom: 22, left: 23, right: 23 }}
         accessibilityRole="button"
         accessibilityLabel={t('common.goBack')}
       >
         <Feather name="arrow-left" size={17} color="#0b0b0f" />
-      </TouchableOpacity>
+      </ScalePressable>
 
       <View style={styles.titlePill}>
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78} style={styles.titleText}>{title}</Text>

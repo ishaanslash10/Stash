@@ -12,6 +12,9 @@ type IncomeParams = {
   date: string;
   accountId: string;
   categoryId?: string;
+  customCategoryId?: string;
+  customCategoryName?: string;
+  specificLabel?: string;
   note?: string;
 };
 
@@ -95,8 +98,14 @@ export class TransactionService {
     if (!account) {
       throw new Error('Destination account not found or archived.');
     }
-    if (params.categoryId) {
-      const category = await this.txRepo.getCategoryById(params.categoryId);
+    const customCategoryName = params.customCategoryName?.trim() || undefined;
+    const specificLabel = params.specificLabel?.trim() || undefined;
+    const resolvedCategoryId =
+      params.categoryId ||
+      (params.customCategoryId || customCategoryName ? 'cat-other' : undefined);
+
+    if (resolvedCategoryId) {
+      const category = await this.txRepo.getCategoryById(resolvedCategoryId);
       if (!category || !isCategoryCompatibleWithTransaction(category.type, 'INCOME')) {
         throw new Error('Income category not found or invalid.');
       }
@@ -110,7 +119,10 @@ export class TransactionService {
       description: params.description.trim(),
       date: params.date,
       accountId: params.accountId,
-      categoryId: params.categoryId || undefined,
+      categoryId: resolvedCategoryId,
+      customCategoryId: params.customCategoryId || undefined,
+      customCategoryName,
+      specificLabel,
       note: params.note?.trim(),
       createdAt: now,
       updatedAt: now,
@@ -125,6 +137,9 @@ export class TransactionService {
     date: string; // YYYY-MM-DD
     accountId: string;
     categoryId: string;
+    customCategoryId?: string;
+    customCategoryName?: string;
+    specificLabel?: string;
     note?: string;
   }): Promise<Transaction> {
     validateAmount(params.amountPaise);
@@ -134,14 +149,19 @@ export class TransactionService {
     if (!isValidCalendarDate(params.date)) {
       throw new Error('Date must be a valid calendar date in YYYY-MM-DD format.');
     }
-    if (!params.categoryId) {
+    const customCategoryName = params.customCategoryName?.trim() || undefined;
+    const specificLabel = params.specificLabel?.trim() || undefined;
+    const resolvedCategoryId =
+      params.categoryId ||
+      (params.customCategoryId || customCategoryName ? 'cat-other' : '');
+    if (!resolvedCategoryId) {
       throw new Error('Category is required for expenses.');
     }
     const account = await this.accountRepo.getSelectableById(params.accountId);
     if (!account) {
       throw new Error('Source account not found or archived.');
     }
-    const category = await this.txRepo.getCategoryById(params.categoryId);
+    const category = await this.txRepo.getCategoryById(resolvedCategoryId);
     if (!category || !isCategoryCompatibleWithTransaction(category.type, 'EXPENSE')) {
       throw new Error('Expense category not found or invalid.');
     }
@@ -154,7 +174,10 @@ export class TransactionService {
       description: params.description.trim(),
       date: params.date,
       accountId: params.accountId,
-      categoryId: params.categoryId,
+      categoryId: resolvedCategoryId,
+      customCategoryId: params.customCategoryId || undefined,
+      customCategoryName,
+      specificLabel,
       note: params.note?.trim(),
       createdAt: now,
       updatedAt: now,
@@ -214,6 +237,9 @@ export class TransactionService {
       accountId: string;
       toAccountId?: string;
       categoryId?: string;
+      customCategoryId?: string;
+      customCategoryName?: string;
+      specificLabel?: string;
       note?: string;
     }
   ): Promise<void> {
@@ -258,6 +284,13 @@ export class TransactionService {
       }
     }
 
+    const customCategoryName =
+      existing.type !== 'TRANSFER' ? params.customCategoryName?.trim() || undefined : undefined;
+    const specificLabel =
+      existing.type !== 'TRANSFER' ? params.specificLabel?.trim() || undefined : undefined;
+    const customCategoryId =
+      existing.type !== 'TRANSFER' ? params.customCategoryId || undefined : undefined;
+
     const now = new Date().toISOString();
     await this.txRepo.update({
       ...existing,
@@ -267,6 +300,9 @@ export class TransactionService {
       accountId: params.accountId,
       toAccountId: params.toAccountId || undefined,
       categoryId: params.categoryId || undefined,
+      customCategoryId,
+      customCategoryName,
+      specificLabel,
       note: params.note?.trim(),
       updatedAt: now,
     });

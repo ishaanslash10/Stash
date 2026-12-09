@@ -1,29 +1,58 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { FontFamily } from '@/constants/fonts';
 import { useFinancial } from '@/context/FinancialContext';
+import { ScalePressable } from '@/components/ScalePressable';
+import { MOTION_TIMINGS } from '@/utils/animations';
 
 export function FinancialRefreshBanner() {
   const { refreshError, isLoading, retry, t } = useFinancial();
+  const [opacity] = useState(() => new Animated.Value(0));
+  const [translateY] = useState(() => new Animated.Value(-8));
+
+  useEffect(() => {
+    if (!refreshError) return;
+    opacity.setValue(0);
+    translateY.setValue(-8);
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: MOTION_TIMINGS.inlineRevealMs,
+        easing: MOTION_TIMINGS.easingOut,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: MOTION_TIMINGS.inlineRevealMs,
+        easing: MOTION_TIMINGS.easingOut,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [opacity, refreshError, translateY]);
+
   if (!refreshError) return null;
 
   return (
-    <View style={styles.position} pointerEvents="box-none">
+    <Animated.View
+      style={[styles.position, { opacity, transform: [{ translateY }] }]}
+      pointerEvents="box-none"
+    >
       <View style={styles.banner} accessibilityRole="alert">
         <Text style={styles.message}>
           {isLoading ? t('banner.updating') : t('banner.stale', { error: refreshError })}
         </Text>
-        <Pressable
+        <ScalePressable
+          activeScale={0.95}
           onPress={() => { void retry().catch(() => undefined); }}
           disabled={isLoading}
           accessibilityRole="button"
           accessibilityLabel={t('banner.retryA11y')}
-          style={({ pressed }) => [styles.retry, pressed && !isLoading && styles.pressed]}
+          style={[styles.retry, isLoading && styles.pressed]}
         >
           <Text style={styles.retryText}>{isLoading ? t('banner.retrying') : t('banner.retry')}</Text>
-        </Pressable>
+        </ScalePressable>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
