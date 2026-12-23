@@ -25,7 +25,8 @@
       },
       "env": {
         "EXPO_PUBLIC_ENABLE_AUTO_CAPTURE": "false",
-        "EXPO_PUBLIC_SHOW_DEV_TOOLS": "false"
+        "EXPO_PUBLIC_SHOW_DEV_TOOLS": "false",
+        "EXPO_PUBLIC_FULL_VERSION_URL": "https://github.com/ishaanslash10/Stash/releases/download/v1.0.0-full/STASH.apk"
       }
     },
     "production": {}
