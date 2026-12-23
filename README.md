@@ -1,56 +1,58 @@
-# Welcome to your Expo app 👋
+# STASH — Privacy-First Offline Expense Intelligence
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A local-first Android personal finance app built with **React Native (Expo)**, **TypeScript**, **Kotlin (`NotificationListenerService`)**, and **SQLite**—designed to automate Indian UPI & bank SMS tracking without uploading sensitive financial data to any external server.
 
-## Get started
+---
 
-1. Install dependencies
+## Downloads
 
-   ```bash
-   npm install
-   ```
+- **STASH (Full — Auto-Capture):** [Download STASH.apk (v1.0.0-full)](https://github.com/ishaanslash10/Stash/releases/download/v1.0.0-full/STASH.apk)
+  - Includes opt-in Android `NotificationListenerService` for automatic Indian UPI & bank SMS capture.
+- **STASH Lite (Manual Only):** Available via the `v1.0.0-lite` release *(no notification listener permission required)*.
 
-2. Start the app
+> **Note:** Since both builds use separate Android package IDs (`com.ishaanslash10.stash` and `com.ishaanslash10.stash.lite`), they can be installed side by side.
 
-   ```bash
-   npx expo start
-   ```
+---
 
-In the output, you'll find options to open the app in a
+## Key Features
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- **Offline-First & Zero Cloud:** All transactions, budgets, splits, and categories stay locally on-device in **SQLite (v4 schema)**.
+- **Deterministic Indian SMS/UPI Parsing:** Handles DLT sender headers, dual `Dr.`/`Cr.` formats, `AvlBal:` stripping, aggregator VPAs, and source-agnostic deduplication.
+- **Slice-Style Expense Splitting:** Tracks personal net share (`user_share_amount`) against monthly budgets while settling friend receivables in **FIFO** order without inflating income.
+- **Persistent Custom Categories:** Reusable custom categories with case-insensitive deduplication and isolated budget keys.
+- **6-Language Localization & Dark/Lime UI:** Styled in `#0B0B0F` / `#19191F` / `#C5F277` with smooth native-driver transitions.
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+---
 
-## Get a fresh project
+## Tech Stack
 
-When you're ready, run:
+- **Frontend:** React Native, Expo SDK, Expo Router, TypeScript
+- **Native Android Layer:** Kotlin (`StashNotificationListenerService`), `SharedPreferences` staging, Android Share-Sheet intent ingestion
+- **Database:** `expo-sqlite` (versioned migrations `v1 → v4`, integer-paise precision)
+- **Testing & CI:** Jest (26 suites / 177 tests), TypeScript strict mode, ESLint, EAS Build
+
+---
+
+## Build Profiles (`eas.json`)
+
+| Profile | Description | Auto-Capture | Dev Tools |
+| :--- | :--- | :---: | :---: |
+| `preview` | Clean client Full build | Enabled | Off |
+| `preview-dev` | Full testing & diagnostic build | Enabled | On |
+| `preview-lite` | Standalone manual-only client build | Disabled | Off |
+
+---
+
+## Local Development
 
 ```bash
-npm run reset-project
-```
+# Install dependencies
+npm install
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+# Run checks & tests
+npx tsc --noEmit
+npm run lint
+npm test
 
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+# Start Metro bundler
+npx expo start
