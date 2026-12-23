@@ -33,7 +33,7 @@ import {
   subscribeToCapturedNotifications,
   syncNativeCaptureConfig,
 } from '@/application/nativeNotificationBridge';
-import { SHOW_DEV_TOOLS } from '@/constants/featureFlags';
+import { ENABLE_AUTO_CAPTURE, SHOW_DEV_TOOLS } from '@/constants/featureFlags';
 import {
   DEFAULT_ALLOWED_CAPTURE_PACKAGES,
   normalizePackageList,
@@ -290,7 +290,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [pendingTransactions, setPendingTransactions] = useState<PendingTransaction[]>([]);
   const [isQuickCategorizeOpen, setIsQuickCategorizeOpen] = useState(false);
   const [activePendingId, setActivePendingId] = useState<string | null>(null);
-  const [nativeCaptureSupported] = useState(() => isNativeCaptureAvailable());
+  const [nativeCaptureSupported] = useState(() => ENABLE_AUTO_CAPTURE && isNativeCaptureAvailable());
   const [notificationPermissionGranted, setNotificationPermissionGranted] = useState(false);
   const [autoCaptureEnabled, setAutoCaptureEnabledState] = useState(false);
   const [allowedCapturePackages, setAllowedCapturePackagesState] = useState<string[]>(() => [
@@ -347,8 +347,12 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         appContainer.pendingTransactionService.getPendingTransactions(),
         appContainer.settingsService.getAutoCaptureEnabled(),
         appContainer.settingsService.getAllowedCapturePackages(),
-        isNotificationListenerPermissionGranted(),
-        getCaptureDiagnostics(),
+        ENABLE_AUTO_CAPTURE
+          ? isNotificationListenerPermissionGranted()
+          : Promise.resolve(false),
+        ENABLE_AUTO_CAPTURE
+          ? getCaptureDiagnostics()
+          : Promise.resolve({ serviceConnected: false, recentNotifications: [] }),
       ]);
 
       if (dataLoader.getState().isInitialized) {
@@ -361,8 +365,10 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setAllowedCapturePackagesState(savedAllowedPackages);
       setNotificationPermissionGranted(permGranted);
       setCaptureDiagnostics(sanitizeDiagnosticsForBuild(diagnostics));
-      void setNativeDiagnosticsEnabled(SHOW_DEV_TOOLS).catch(() => undefined);
-      void syncNativeCaptureConfig(savedAutoCaptureEnabled, savedAllowedPackages).catch(() => undefined);
+      if (ENABLE_AUTO_CAPTURE) {
+        void setNativeDiagnosticsEnabled(SHOW_DEV_TOOLS).catch(() => undefined);
+        void syncNativeCaptureConfig(savedAutoCaptureEnabled, savedAllowedPackages).catch(() => undefined);
+      }
       setPendingTransactions(pending);
       setActivePendingId((prev) =>
         prev && pending.some((item) => item.id === prev) ? prev : (pending[0]?.id ?? null)
@@ -775,18 +781,28 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   };
 
   const refreshNotificationPermission = useCallback(async () => {
+    if (!ENABLE_AUTO_CAPTURE) {
+      setNotificationPermissionGranted(false);
+      return false;
+    }
     const granted = await isNotificationListenerPermissionGranted();
     setNotificationPermissionGranted(granted);
     return granted;
   }, []);
 
   const refreshCaptureDiagnostics = useCallback(async () => {
+    if (!ENABLE_AUTO_CAPTURE) {
+      const empty: NativeCaptureDiagnostics = { serviceConnected: false, recentNotifications: [] };
+      setCaptureDiagnostics(empty);
+      return empty;
+    }
     const diagnostics = sanitizeDiagnosticsForBuild(await getCaptureDiagnostics());
     setCaptureDiagnostics(diagnostics);
     return diagnostics;
   }, []);
 
   const openNotificationSettings = useCallback(async () => {
+    if (!ENABLE_AUTO_CAPTURE) return false;
     return openNotificationListenerSettings();
   }, []);
 
@@ -795,6 +811,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await activeContainer.settingsService.setAutoCaptureEnabled(enabled);
     const allowed = await activeContainer.settingsService.getAllowedCapturePackages();
     setAutoCaptureEnabledState(enabled);
+    if (!ENABLE_AUTO_CAPTURE) return;
     await syncNativeCaptureConfig(enabled, allowed).catch(() => undefined);
     await refreshCaptureDiagnostics().catch(() => undefined);
   }, [refreshCaptureDiagnostics]);
@@ -805,6 +822,7 @@ export const FinancialProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await activeContainer.settingsService.setAllowedCapturePackages(normalized);
     const enabled = await activeContainer.settingsService.getAutoCaptureEnabled();
     setAllowedCapturePackagesState(normalized);
+    if (!ENABLE_AUTO_CAPTURE) return;
     await syncNativeCaptureConfig(enabled, normalized).catch(() => undefined);
     await refreshCaptureDiagnostics().catch(() => undefined);
   }, [refreshCaptureDiagnostics]);

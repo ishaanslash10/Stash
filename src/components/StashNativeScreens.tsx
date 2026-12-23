@@ -3,12 +3,13 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-nati
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontFamily } from '@/constants/fonts';
-import { SHOW_DEV_TOOLS } from '@/constants/featureFlags';
+import { ENABLE_AUTO_CAPTURE, SHOW_DEV_TOOLS } from '@/constants/featureFlags';
 import { getLanguageConfig, SUPPORTED_LANGUAGES, TranslationKey, TranslationParams } from '@/constants/i18n';
 import { BorderRadius, Colors, getFloatingNavBottomOffset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { enableAndroidLayoutAnimation, NavTabId, triggerEaseInOutLayout } from '@/utils/animations';
 import { ScreenEntranceContainer, TabTransitionContainer } from '@/components/AnimatedContainers';
 import { AutoCaptureSettingsSheet } from '@/components/AutoCaptureSettingsSheet';
+import { UpgradeSheet } from '@/components/UpgradeSheet';
 import { OthersDetailsCard } from '@/components/OthersDetailsCard';
 import { RepaymentMatchBanner } from '@/components/RepaymentMatchBanner';
 import { ScalePressable } from '@/components/ScalePressable';
@@ -632,6 +633,7 @@ export function SettingsScreen() {
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
   const [simBusy, setSimBusy] = useState(false);
   const [setupSheetOpen, setSetupSheetOpen] = useState(false);
+  const [upgradeSheetOpen, setUpgradeSheetOpen] = useState(false);
 
   const activeAccountsCount = accounts.filter((a) => !a.isArchived).length;
   const rows = [
@@ -699,55 +701,73 @@ export function SettingsScreen() {
           </ScalePressable>
         ))}
 
-        {/* Setup Row (Below Currency) */}
-        <ScalePressable
-          activeScale={0.985}
-          onPress={() => setSetupSheetOpen(true)}
-          style={s.settingsRow}
-        >
-          <View style={s.settingsIcon}>
-            <TablerIcon name="device-mobile" size={32} color={lime} stroke={1.8} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.settingsTitle}>{t('settings.setup')}</Text>
-            <Text style={s.settingsSub}>{t('settings.setupSubtitle')}</Text>
-          </View>
-          <View style={s.settingsRightMeta}>
-            {nativeCaptureSupported ? (
-              <View
-                style={[
-                  s.captureStatusPill,
-                  setupStatusState === 'active'
-                    ? s.captureStatusOn
-                    : setupStatusState === 'off'
-                      ? s.captureStatusMuted
-                      : s.captureStatusOff,
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
+        {ENABLE_AUTO_CAPTURE ? (
+          /* Setup Row (Below Currency) */
+          <ScalePressable
+            activeScale={0.985}
+            onPress={() => setSetupSheetOpen(true)}
+            style={s.settingsRow}
+          >
+            <View style={s.settingsIcon}>
+              <TablerIcon name="device-mobile" size={32} color={lime} stroke={1.8} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.settingsTitle}>{t('settings.setup')}</Text>
+              <Text style={s.settingsSub}>{t('settings.setupSubtitle')}</Text>
+            </View>
+            <View style={s.settingsRightMeta}>
+              {nativeCaptureSupported ? (
+                <View
                   style={[
-                    s.captureStatusText,
+                    s.captureStatusPill,
                     setupStatusState === 'active'
-                      ? s.captureStatusTextOn
+                      ? s.captureStatusOn
                       : setupStatusState === 'off'
-                        ? s.captureStatusTextMuted
-                        : s.captureStatusTextOff,
+                        ? s.captureStatusMuted
+                        : s.captureStatusOff,
                   ]}
                 >
-                  {t(
-                    setupStatusState === 'active'
-                      ? 'settings.setupStatusActive'
-                      : setupStatusState === 'off'
-                        ? 'settings.setupStatusOff'
-                        : 'capture.statusRequired'
-                  )}
-                </Text>
-              </View>
-            ) : null}
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      s.captureStatusText,
+                      setupStatusState === 'active'
+                        ? s.captureStatusTextOn
+                        : setupStatusState === 'off'
+                          ? s.captureStatusTextMuted
+                          : s.captureStatusTextOff,
+                    ]}
+                  >
+                    {t(
+                      setupStatusState === 'active'
+                        ? 'settings.setupStatusActive'
+                        : setupStatusState === 'off'
+                          ? 'settings.setupStatusOff'
+                          : 'capture.statusRequired'
+                    )}
+                  </Text>
+                </View>
+              ) : null}
+              <TablerIcon name="chevron-right" size={18} color={muted} stroke={2} />
+            </View>
+          </ScalePressable>
+        ) : (
+          /* Upgrade Row (Lite Build, Below Currency) */
+          <ScalePressable
+            activeScale={0.985}
+            onPress={() => setUpgradeSheetOpen(true)}
+            style={s.settingsRow}
+          >
+            <View style={[s.settingsIcon, { backgroundColor: lime }]}>
+              <TablerIcon name="bolt" size={30} color={card} stroke={2} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.settingsTitle}>{t('settings.upgrade')}</Text>
+              <Text style={s.settingsSub}>{t('settings.upgradeSubtitle')}</Text>
+            </View>
             <TablerIcon name="chevron-right" size={18} color={muted} stroke={2} />
-          </View>
-        </ScalePressable>
+          </ScalePressable>
+        )}
       </View>
 
       {/* Notification Simulator Card (Dev Only) */}
@@ -843,10 +863,17 @@ export function SettingsScreen() {
         </ScalePressable>
       </View>
 
-      <AutoCaptureSettingsSheet
-        visible={setupSheetOpen}
-        onClose={() => setSetupSheetOpen(false)}
-      />
+      {ENABLE_AUTO_CAPTURE ? (
+        <AutoCaptureSettingsSheet
+          visible={setupSheetOpen}
+          onClose={() => setSetupSheetOpen(false)}
+        />
+      ) : (
+        <UpgradeSheet
+          visible={upgradeSheetOpen}
+          onClose={() => setUpgradeSheetOpen(false)}
+        />
+      )}
     </Page>
   );
 }

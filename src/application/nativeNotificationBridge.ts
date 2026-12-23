@@ -5,6 +5,7 @@ import {
   requireOptionalNativeModule,
 } from 'expo';
 import { NotificationIngestResult } from '@/application/pendingTransactionService';
+import { ENABLE_AUTO_CAPTURE } from '@/constants/featureFlags';
 import { NotificationCapturePayload } from '@/domain/models';
 
 export interface StagedNativeNotification {
@@ -82,7 +83,7 @@ type StashNotificationNativeModule = EventEmitter<StashNotificationEvents> & {
 const MODULE_NAME = 'StashNotificationListener';
 
 function getNativeModule(): StashNotificationNativeModule | null {
-  if (Platform.OS !== 'android') {
+  if (!ENABLE_AUTO_CAPTURE || Platform.OS !== 'android') {
     return null;
   }
   return requireOptionalNativeModule<StashNotificationNativeModule>(MODULE_NAME);

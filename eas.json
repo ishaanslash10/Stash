@@ -18,6 +18,16 @@
         "EXPO_PUBLIC_SHOW_DEV_TOOLS": "true"
       }
     },
+    "preview-lite": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_ENABLE_AUTO_CAPTURE": "false",
+        "EXPO_PUBLIC_SHOW_DEV_TOOLS": "false"
+      }
+    },
     "production": {}
   }
 }

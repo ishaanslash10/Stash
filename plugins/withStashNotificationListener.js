@@ -8,13 +8,18 @@ const SHARE_INTENT_CATEGORY = 'android.intent.category.DEFAULT';
 
 function isNotificationListenerDisabled() {
   const flag = process.env.STASH_DISABLE_NOTIFICATION_LISTENER;
-  return flag === '1' || flag === 'true';
+  return (
+    flag === '1' ||
+    flag === 'true' ||
+    process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE === 'false'
+  );
 }
 
 /**
  * Ensures the Android manifest registers STASH's NotificationListenerService (unless disabled
- * via STASH_DISABLE_NOTIFICATION_LISTENER=1) and Share-Sheet ACTION_SEND intent filters
- * idempotently across Continuous Native Generation (expo prebuild / EAS Build) runs.
+ * via STASH_DISABLE_NOTIFICATION_LISTENER=1 or EXPO_PUBLIC_ENABLE_AUTO_CAPTURE=false) and
+ * Share-Sheet ACTION_SEND intent filters idempotently across Continuous Native Generation
+ * (expo prebuild / EAS Build) runs.
  */
 function ensureNotificationListenerManifest(androidManifest) {
   const manifest = androidManifest.manifest;

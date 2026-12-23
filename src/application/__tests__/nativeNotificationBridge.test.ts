@@ -615,3 +615,223 @@ describe('SHOW_DEV_TOOLS build-time feature flag', () => {
     }
   });
 });
+
+describe('ENABLE_AUTO_CAPTURE Lite vs. Full build-time flag', () => {
+  it('defaults to true and disables auto-capture strictly when EXPO_PUBLIC_ENABLE_AUTO_CAPTURE === "false"', () => {
+    const prevAutoCapture = process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+    const prevFullUrl = process.env.EXPO_PUBLIC_FULL_VERSION_URL;
+    try {
+      delete process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+      delete process.env.EXPO_PUBLIC_FULL_VERSION_URL;
+      jest.isolateModules(() => {
+        const {
+          ENABLE_AUTO_CAPTURE,
+          FULL_VERSION_URL,
+          DEFAULT_FULL_VERSION_URL,
+        } = require('@/constants/featureFlags');
+        expect(ENABLE_AUTO_CAPTURE).toBe(true);
+        expect(FULL_VERSION_URL).toBe(DEFAULT_FULL_VERSION_URL);
+      });
+
+      process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = 'true';
+      process.env.EXPO_PUBLIC_FULL_VERSION_URL = 'https://stash.example.com/custom-full';
+      jest.isolateModules(() => {
+        const { ENABLE_AUTO_CAPTURE, FULL_VERSION_URL } = require('@/constants/featureFlags');
+        expect(ENABLE_AUTO_CAPTURE).toBe(true);
+        expect(FULL_VERSION_URL).toBe('https://stash.example.com/custom-full');
+      });
+
+      process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = 'false';
+      jest.isolateModules(() => {
+        const { ENABLE_AUTO_CAPTURE } = require('@/constants/featureFlags');
+        expect(ENABLE_AUTO_CAPTURE).toBe(false);
+      });
+    } finally {
+      if (prevAutoCapture === undefined) {
+        delete process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+      } else {
+        process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = prevAutoCapture;
+      }
+      if (prevFullUrl === undefined) {
+        delete process.env.EXPO_PUBLIC_FULL_VERSION_URL;
+      } else {
+        process.env.EXPO_PUBLIC_FULL_VERSION_URL = prevFullUrl;
+      }
+    }
+  });
+
+  it('excludes notification listener service and permission from manifest when EXPO_PUBLIC_ENABLE_AUTO_CAPTURE === "false"', () => {
+    const prevAutoCapture = process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+    const prevLegacy = process.env.STASH_DISABLE_NOTIFICATION_LISTENER;
+    delete process.env.STASH_DISABLE_NOTIFICATION_LISTENER;
+
+    const buildManifestConfig = () => ({
+      name: 'Stash',
+      slug: 'Stash',
+      modResults: {
+        manifest: {
+          $: {},
+          application: [
+            {
+              $: {},
+              activity: [
+                {
+                  $: { 'android:name': '.MainActivity' },
+                  'intent-filter': [],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    try {
+      process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = 'false';
+      let litePlugin: (cfg: any) => any;
+      jest.isolateModules(() => {
+        jest.doMock('expo/config-plugins', () => ({
+          withAndroidManifest: (cfg: any, fn: (c: any) => any) => fn(cfg),
+        }));
+        litePlugin = require('../../../plugins/withStashNotificationListener');
+      });
+
+      const liteResult = litePlugin!(buildManifestConfig());
+      expect(liteResult.modResults.manifest['uses-permission'][0].$).toEqual({
+        'android:name': 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',
+        'tools:node': 'remove',
+      });
+      expect(liteResult.modResults.manifest.application[0].service[0].$).toEqual({
+        'android:name': 'expo.modules.stashnotification.StashNotificationListenerService',
+        'tools:node': 'remove',
+      });
+
+      process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = 'true';
+      let fullPlugin: (cfg: any) => any;
+      jest.isolateModules(() => {
+        jest.doMock('expo/config-plugins', () => ({
+          withAndroidManifest: (cfg: any, fn: (c: any) => any) => fn(cfg),
+        }));
+        fullPlugin = require('../../../plugins/withStashNotificationListener');
+      });
+
+      const fullResult = fullPlugin!(buildManifestConfig());
+      expect(fullResult.modResults.manifest['uses-permission'][0].$).toEqual({
+        'android:name': 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',
+      });
+      expect(fullResult.modResults.manifest.application[0].service[0].$['tools:node']).toBeUndefined();
+      expect(fullResult.modResults.manifest.application[0].service[0].$['android:name']).toBe(
+        'expo.modules.stashnotification.StashNotificationListenerService'
+      );
+    } finally {
+      if (prevAutoCapture === undefined) {
+        delete process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+      } else {
+        process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = prevAutoCapture;
+      }
+      if (prevLegacy === undefined) {
+        delete process.env.STASH_DISABLE_NOTIFICATION_LISTENER;
+      } else {
+        process.env.STASH_DISABLE_NOTIFICATION_LISTENER = prevLegacy;
+      }
+    }
+  });
+
+  it('switches Android package ID only for Lite builds in app.config.js', () => {
+    const prevAutoCapture = process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+    const baseConfig = {
+      name: 'Stash',
+      slug: 'Stash',
+      android: {
+        package: 'com.ishaanslash10.stash',
+      },
+    };
+    const appConfig = require('../../../app.config.js');
+
+    try {
+      delete process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+      expect(appConfig({ config: baseConfig })).toEqual(baseConfig);
+
+      process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = 'true';
+      expect(appConfig({ config: baseConfig })).toEqual(baseConfig);
+
+      process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = 'false';
+      const liteConfig = appConfig({ config: baseConfig });
+      expect(liteConfig.name).toBe('Stash Lite');
+      expect(liteConfig.android.package).toBe('com.ishaanslash10.stash.lite');
+    } finally {
+      if (prevAutoCapture === undefined) {
+        delete process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+      } else {
+        process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = prevAutoCapture;
+      }
+    }
+  });
+
+  it('never invokes the native notification listener module when ENABLE_AUTO_CAPTURE is false', async () => {
+    const prevAutoCapture = process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+    const prevPlatform = mockState.platformOS;
+    const prevModule = mockState.nativeModule;
+
+    const nativeSpy = {
+      isPermissionGranted: jest.fn(async () => true),
+      openNotificationListenerSettings: jest.fn(async () => true),
+      syncCaptureConfig: jest.fn(async () => undefined),
+      setDiagnosticsEnabled: jest.fn(async () => undefined),
+      peekStagedNotifications: jest.fn(async () => [{ eventId: '1', sourcePackage: 'HDFCBK', text: 'Rs 100 debited' }]),
+      acknowledgeStagedNotifications: jest.fn(async () => 1),
+      getCaptureDiagnostics: jest.fn(async () => ({ serviceConnected: true, recentNotifications: [] })),
+      addListener: jest.fn(() => ({ remove: jest.fn() })),
+      consumePendingShareIntent: jest.fn(async () => ({ intentId: 's1', text: 'Rs 100 debited' })),
+      clearPendingShareIntent: jest.fn(async () => undefined),
+    };
+
+    try {
+      process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = 'false';
+      mockState.platformOS = 'android';
+      mockState.nativeModule = nativeSpy;
+
+      let liteBridge: typeof import('../nativeNotificationBridge');
+      jest.isolateModules(() => {
+        liteBridge = require('../nativeNotificationBridge');
+      });
+
+      expect(liteBridge!.isNativeCaptureAvailable()).toBe(false);
+      await expect(liteBridge!.isNotificationListenerPermissionGranted()).resolves.toBe(false);
+      await expect(liteBridge!.openNotificationListenerSettings()).resolves.toBe(false);
+      await expect(liteBridge!.syncNativeCaptureConfig(true, ['HDFCBK'])).resolves.toBeUndefined();
+      await expect(liteBridge!.setNativeDiagnosticsEnabled(true)).resolves.toBeUndefined();
+      await expect(liteBridge!.peekStagedNotifications()).resolves.toEqual([]);
+      await expect(liteBridge!.acknowledgeStagedNotifications(['1'])).resolves.toBe(0);
+      await expect(liteBridge!.getCaptureDiagnostics()).resolves.toEqual({
+        serviceConnected: false,
+        recentNotifications: [],
+      });
+      await expect(liteBridge!.consumePendingShareIntent()).resolves.toBeNull();
+      await expect(liteBridge!.clearPendingShareIntent('s1')).resolves.toBeUndefined();
+      const unsubNotif = liteBridge!.subscribeToCapturedNotifications(() => {});
+      const unsubShare = liteBridge!.subscribeToShareIntents(() => {});
+      unsubNotif();
+      unsubShare();
+
+      expect(nativeSpy.isPermissionGranted).not.toHaveBeenCalled();
+      expect(nativeSpy.openNotificationListenerSettings).not.toHaveBeenCalled();
+      expect(nativeSpy.syncCaptureConfig).not.toHaveBeenCalled();
+      expect(nativeSpy.setDiagnosticsEnabled).not.toHaveBeenCalled();
+      expect(nativeSpy.peekStagedNotifications).not.toHaveBeenCalled();
+      expect(nativeSpy.acknowledgeStagedNotifications).not.toHaveBeenCalled();
+      expect(nativeSpy.getCaptureDiagnostics).not.toHaveBeenCalled();
+      expect(nativeSpy.addListener).not.toHaveBeenCalled();
+      expect(nativeSpy.consumePendingShareIntent).not.toHaveBeenCalled();
+      expect(nativeSpy.clearPendingShareIntent).not.toHaveBeenCalled();
+    } finally {
+      mockState.platformOS = prevPlatform;
+      mockState.nativeModule = prevModule;
+      if (prevAutoCapture === undefined) {
+        delete process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE;
+      } else {
+        process.env.EXPO_PUBLIC_ENABLE_AUTO_CAPTURE = prevAutoCapture;
+      }
+    }
+  });
+});
